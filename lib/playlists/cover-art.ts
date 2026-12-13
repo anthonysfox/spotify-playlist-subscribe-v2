@@ -64,23 +64,6 @@ async function buildArtDirection(
   tracks: PlaylistTrack[],
   vibePrompt?: string | null,
 ): Promise<string> {
-  console.log(
-    `You are an art director creating cover art for a music playlist.\n\n` +
-      `Playlist name: "${playlistName}"\n` +
-      (vibePrompt?.trim()
-        ? `The owner describes the vibe as: "${vibePrompt.trim()}"\n`
-        : "") +
-      `\nTracks:\n${summariseTracks(tracks)}\n\n` +
-      `Infer the overall mood, genre, era and energy of this music, then write a ` +
-      `single vivid image-generation prompt (2–4 sentences) for a square cover. ` +
-      `Describe subject, art style, colour palette, lighting and composition. ` +
-      `This is cover art for "PlaylistFox", so build the scene around a single ` +
-      `stylized fox as its focal character, posed or placed to fit the music's ` +
-      `mood, and let a warm burnt-orange (${BRAND_ACCENT}) run through the ` +
-      `palette. Keep it evocative and abstract enough to avoid any real artist's ` +
-      `likeness or trademarked imagery. The image must contain NO text, letters, ` +
-      `words or logos. Output only the prompt itself, nothing else.`,
-  );
   const { text } = await generateText({
     model: gateway.languageModel(PROMPT_MODEL),
     prompt:

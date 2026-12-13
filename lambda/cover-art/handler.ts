@@ -1,4 +1,4 @@
-import type { SQSEvent, SQSBatchResponse } from "aws-lambda";
+import type { SQSEvent, SQSBatchResponse, SQSRecord } from "aws-lambda";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { generatePlaylistCover } from "@/lib/playlists/cover-art";
@@ -14,6 +14,40 @@ async function loadApiKey() {
     }),
   );
   process.env.AI_GATEWAY_API_KEY = Parameter!.Value;
+}
+
+// Must match maxReceiveCount in the queue's redrive policy (infra/sqs.tf).
+const MAX_RECEIVES = Number(process.env.MAX_RECEIVES ?? 2);
+
+/**
+ * On the last attempt before the message goes to the dead-letter queue, leave
+ * `<key>.error.json` so the website can stop polling and show an error instead
+ * of waiting out its timeout. Earlier attempts write nothing: the retry may
+ * still succeed.
+ */
+async function reportFinalFailure(record: SQSRecord, err: unknown) {
+  const receives = Number(record.attributes.ApproximateReceiveCount);
+  if (receives < MAX_RECEIVES) return;
+
+  try {
+    const { key } = JSON.parse(record.body);
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.COVER_ART_BUCKET,
+        Key: `${key}.error.json`,
+        // Generic message only: the real error stays in CloudWatch.
+        Body: JSON.stringify({ error: "Cover art generation failed" }),
+        ContentType: "application/json",
+      }),
+    );
+  } catch (writeErr) {
+    console.error(
+      "couldn't write failure marker",
+      record.messageId,
+      writeErr,
+      err,
+    );
+  }
 }
 
 export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
@@ -46,6 +80,7 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
     } catch (err) {
       console.error("cover art job failed", record.messageId, err);
       batchItemFailures.push({ itemIdentifier: record.messageId });
+      await reportFinalFailure(record, err);
     }
   }
   return { batchItemFailures };

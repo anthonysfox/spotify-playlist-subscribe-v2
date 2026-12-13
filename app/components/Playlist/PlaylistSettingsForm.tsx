@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { sleep } from "utils/sleep";
 import { useUser } from "@clerk/nextjs";
 import { useUserStore } from "store/useUserStore";
 import { PROVIDER_LABELS } from "store/useMusicStore";
@@ -32,6 +33,11 @@ const DAYS = [
   ["saturday", "Sat"],
   ["sunday", "Sun"],
 ] as const;
+
+// The Lambda times out at 120s and the queue retries a failed job once, so a
+// job either finishes or reports failure well inside 4 minutes.
+const COVER_POLL_INTERVAL_MS = 3000;
+const COVER_POLL_TIMEOUT_MS = 4 * 60 * 1000;
 
 const AGE = [
   { value: 0, label: "Any age" },
@@ -223,22 +229,47 @@ export function PlaylistSettingsForm({
     }
   };
 
+  // Generation runs in a Lambda behind a queue: POST hands back a job key and
+  // we poll GET until the image lands in S3. Stop polling if the form unmounts.
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+    };
+  }, []);
+
   const generateCover = async () => {
     setCoverBusy("generating");
+    const url = `/api/music/playlists/${playlist.id}/cover-art`;
     try {
-      const resp = await fetch(
-        `/api/music/playlists/${playlist.id}/cover-art`,
-        { method: "POST" },
-      );
+      const resp = await fetch(url, { method: "POST" });
       const data = await resp.json();
       if (!resp.ok)
         throw new Error(data?.error || "Couldn't generate cover art");
-      setCoverPreview(data.image);
-      setCoverPayload(data.jpegBase64);
+
+      const deadline = Date.now() + COVER_POLL_TIMEOUT_MS;
+      while (!unmounted.current) {
+        if (Date.now() > deadline)
+          throw new Error("Cover art is taking too long. Try again later.");
+        await sleep(COVER_POLL_INTERVAL_MS);
+
+        const poll = await fetch(`${url}?job=${encodeURIComponent(data.job)}`);
+        const result = await poll.json();
+        if (!poll.ok || result.status === "failed")
+          throw new Error(result?.error || "Couldn't generate cover art");
+        if (result.status === "done") {
+          setCoverPreview(result.image);
+          setCoverPayload(result.jpegBase64);
+          return;
+        }
+        // "pending": keep waiting.
+      }
     } catch (e: any) {
-      toast.error(e?.message || "Couldn't generate cover art");
+      if (!unmounted.current)
+        toast.error(e?.message || "Couldn't generate cover art");
     } finally {
-      setCoverBusy("idle");
+      if (!unmounted.current) setCoverBusy("idle");
     }
   };
 
