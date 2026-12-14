@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { sleep } from "utils/sleep";
 import { useUser } from "@clerk/nextjs";
 import { useUserStore } from "store/useUserStore";
 import { PROVIDER_LABELS } from "store/useMusicStore";
@@ -32,6 +33,11 @@ const DAYS = [
   ["saturday", "Sat"],
   ["sunday", "Sun"],
 ] as const;
+
+// The Lambda times out at 120s and the queue retries a failed job once, so a
+// job either finishes or reports failure well inside 4 minutes.
+const COVER_POLL_INTERVAL_MS = 3000;
+const COVER_POLL_TIMEOUT_MS = 4 * 60 * 1000;
 
 const AGE = [
   { value: 0, label: "Any age" },
@@ -113,7 +119,10 @@ export function PlaylistSettingsForm({
     playlist.imageUrl ?? null,
   );
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [coverPayload, setCoverPayload] = useState<string | null>(null);
+  // The finished job's key; PUT applies the cover by key, not by bytes.
+  const [coverJob, setCoverJob] = useState<string | null>(null);
+  // 1024px data URL for downloading; Spotify only gets the 640px payload.
+  const [coverFull, setCoverFull] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState<
     "idle" | "generating" | "applying"
   >("idle");
@@ -223,27 +232,53 @@ export function PlaylistSettingsForm({
     }
   };
 
+  // Generation runs in a Lambda behind a queue: POST hands back a job key and
+  // we poll GET until the image lands in S3. Stop polling if the form unmounts.
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+    };
+  }, []);
+
   const generateCover = async () => {
     setCoverBusy("generating");
+    const url = `/api/music/playlists/${playlist.id}/cover-art`;
     try {
-      const resp = await fetch(
-        `/api/music/playlists/${playlist.id}/cover-art`,
-        { method: "POST" },
-      );
+      const resp = await fetch(url, { method: "POST" });
       const data = await resp.json();
       if (!resp.ok)
         throw new Error(data?.error || "Couldn't generate cover art");
-      setCoverPreview(data.image);
-      setCoverPayload(data.jpegBase64);
+
+      const deadline = Date.now() + COVER_POLL_TIMEOUT_MS;
+      while (!unmounted.current) {
+        if (Date.now() > deadline)
+          throw new Error("Cover art is taking too long. Try again later.");
+        await sleep(COVER_POLL_INTERVAL_MS);
+
+        const poll = await fetch(`${url}?job=${encodeURIComponent(data.job)}`);
+        const result = await poll.json();
+        if (!poll.ok || result.status === "failed")
+          throw new Error(result?.error || "Couldn't generate cover art");
+        if (result.status === "done") {
+          setCoverPreview(result.image);
+          setCoverJob(data.job);
+          setCoverFull(result.fullImage ?? null);
+          return;
+        }
+        // "pending": keep waiting.
+      }
     } catch (e: any) {
-      toast.error(e?.message || "Couldn't generate cover art");
+      if (!unmounted.current)
+        toast.error(e?.message || "Couldn't generate cover art");
     } finally {
-      setCoverBusy("idle");
+      if (!unmounted.current) setCoverBusy("idle");
     }
   };
 
   const applyCover = async () => {
-    if (!coverPayload) return;
+    if (!coverJob) return;
     setCoverBusy("applying");
     try {
       const resp = await fetch(
@@ -251,15 +286,19 @@ export function PlaylistSettingsForm({
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jpegBase64: coverPayload }),
+          body: JSON.stringify({ job: coverJob }),
         },
       );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data?.error || "Couldn't apply cover art");
-      setCoverUrl(coverPreview);
-      updateManagedPlaylist(playlist.id, { imageUrl: coverPreview });
+      // The CloudFront copy when the server saved one; otherwise show the
+      // preview until the next metadata refresh brings Spotify's URL.
+      const applied = data?.imageUrl ?? coverPreview;
+      setCoverUrl(applied);
+      updateManagedPlaylist(playlist.id, { imageUrl: applied });
       setCoverPreview(null);
-      setCoverPayload(null);
+      setCoverJob(null);
+      setCoverFull(null);
       toast.success("Cover art updated — Spotify may take a moment.");
     } catch (e: any) {
       toast.error(e?.message || "Couldn't apply cover art");
@@ -566,6 +605,15 @@ export function PlaylistSettingsForm({
                       <span className="text-ink-35 text-[10.5px]">
                         Generated
                       </span>
+                      {coverFull && (
+                        <a
+                          href={coverFull}
+                          download={`${playlist.name} cover.jpg`}
+                          className="text-ink-70 text-[10.5px] underline"
+                        >
+                          Full size
+                        </a>
+                      )}
                     </div>
                   </div>
                   <div className="mt-3 flex gap-2">

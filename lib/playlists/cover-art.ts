@@ -15,32 +15,41 @@ const IMAGE_MODEL =
   process.env.COVER_ART_IMAGE_MODEL ?? "google/gemini-2.5-flash-image";
 
 // Enough tracks to establish a vibe without spending tokens on a 500-track list.
-const MAX_TRACKS = 50;
+export const MAX_TRACKS = 50;
 
 // Spotify caps the *base64* cover payload at 256 KB, and base64 inflates the
 // raw bytes by ~33%. So the JPEG itself must stay under ~192 KB — target 180 KB
 // for margin (180 KB → ~240 KB base64).
 const MAX_BYTES = 180 * 1024;
 
-// PlaylistFox's brand identity, its burnt-orange accent. Every cover carries a
-// fox motif so the whole set reads as one brand regardless of the music's mood.
-const BRAND_ACCENT = "#CC5500";
+// PlaylistFox's brand identity, its burnt-orange accent (#CC5500). Every cover
+// carries a fox motif so the whole set reads as one brand regardless of the
+// music's mood. The colour is described in words only: given the hex code, the
+// image model painted "#CC550" onto a neon sign as text.
+const BRAND_ACCENT = "deep burnt orange, the colour of embers and rust";
 
 // Appended verbatim to the final image prompt. Kept separate from the art
 // director's creative prompt so the fox and brand colour are guaranteed on every
 // image even if the text model underplays them.
+//
+// The fox is required but deliberately not the subject, and the orange is an
+// accent: when both were framed as the centre of the image, every cover came out
+// as the same heroic orange fox portrait whatever the music was.
 const BRAND_DIRECTIVE =
-  `Non-negotiable brand requirements: feature a single stylized fox as a ` +
-  `natural focal element of the scene, rendered in the same art style as the ` +
-  `rest of the image (not a sticker or logo pasted on top). Work a warm ` +
-  `burnt-orange accent (${BRAND_ACCENT}) into the palette. Absolutely no text, ` +
-  `letters, words, numbers, watermarks or logos anywhere in the image.`;
+  `Brand rules: exactly one fox appears somewhere in the scene, drawn in the ` +
+  `same medium and style as everything else (never a sticker or logo on top). ` +
+  `It does not have to be the subject, but it should be easy to spot: ` +
+  `off-centre or in the foreground, sharing the frame with the scene. Use ${BRAND_ACCENT} only as a small ` +
+  `accent; the rest of the palette follows the music. Absolutely no text, ` +
+  `letters, words, numbers, signatures, watermarks or logos anywhere in the image.`;
 
 export interface CoverArtResult {
   /** Raw base64 of a JPEG (no `data:` prefix) — ready for Spotify's upload API. */
   jpegBase64: string;
   /** The art-direction prompt that produced it, for display / regeneration. */
   prompt: string;
+  /** 1024px JPEG bytes, for downloads. not sent to spotify */
+  fullJpeg: Buffer;
 }
 
 /**
@@ -64,23 +73,6 @@ async function buildArtDirection(
   tracks: PlaylistTrack[],
   vibePrompt?: string | null,
 ): Promise<string> {
-  console.log(
-    `You are an art director creating cover art for a music playlist.\n\n` +
-      `Playlist name: "${playlistName}"\n` +
-      (vibePrompt?.trim()
-        ? `The owner describes the vibe as: "${vibePrompt.trim()}"\n`
-        : "") +
-      `\nTracks:\n${summariseTracks(tracks)}\n\n` +
-      `Infer the overall mood, genre, era and energy of this music, then write a ` +
-      `single vivid image-generation prompt (2–4 sentences) for a square cover. ` +
-      `Describe subject, art style, colour palette, lighting and composition. ` +
-      `This is cover art for "PlaylistFox", so build the scene around a single ` +
-      `stylized fox as its focal character, posed or placed to fit the music's ` +
-      `mood, and let a warm burnt-orange (${BRAND_ACCENT}) run through the ` +
-      `palette. Keep it evocative and abstract enough to avoid any real artist's ` +
-      `likeness or trademarked imagery. The image must contain NO text, letters, ` +
-      `words or logos. Output only the prompt itself, nothing else.`,
-  );
   const { text } = await generateText({
     model: gateway.languageModel(PROMPT_MODEL),
     prompt:
@@ -90,15 +82,55 @@ async function buildArtDirection(
         ? `The owner describes the vibe as: "${vibePrompt.trim()}"\n`
         : "") +
       `\nTracks:\n${summariseTracks(tracks)}\n\n` +
-      `Infer the overall mood, genre, era and energy of this music, then write a ` +
-      `single vivid image-generation prompt (2–4 sentences) for a square cover. ` +
-      `Describe subject, art style, colour palette, lighting and composition. ` +
-      `This is cover art for "PlaylistFox", so build the scene around a single ` +
-      `stylized fox as its focal character, posed or placed to fit the music's ` +
-      `mood, and let a warm burnt-orange (${BRAND_ACCENT}) run through the ` +
-      `palette. Keep it evocative and abstract enough to avoid any real artist's ` +
-      `likeness or trademarked imagery. The image must contain NO text, letters, ` +
-      `words or logos. Output only the prompt itself, nothing else.`,
+      // Decide concrete things first. Asked only for "mood and energy", the
+      // model drew abstract fire and lightning in a generic digital-painting
+      // style for every genre.
+      `Before writing, decide these for yourself:\n` +
+      // The name and the songs answer different questions. Judged by the name
+      // alone, a "Working Out" playlist of house music got a smartwatch in a
+      // gym; by the songs alone it would lose what the playlist is for.
+      `1. Purpose: what the playlist name (and the owner's description, if ` +
+      `any) says it's for: an activity, a time of day, a place or a feeling.\n` +
+      `2. Sound: the genre and era of the tracks, judged from the songs. If ` +
+      `they mix styles, find what they share.\n` +
+      // Illustrated only: in testing, photographic covers put a realistic fox
+      // next to a parked car and read as stock photos, and 3D renders came out
+      // looking like product adverts.
+      `3. Medium: an illustrated style that suits the genre and era, such as ` +
+      `1970s airbrush, a screen-printed gig poster, a cut-paper collage, a ` +
+      `risograph print, a pulp paperback painting, retro anime cel art, ` +
+      `woodcut or gouache. Not a photograph or 3D render, and don't default ` +
+      `to a generic digital painting.\n` +
+      // No example scenes: the model copied them into its answer even when
+      // told not to. Gear and gadgets made covers look like adverts and
+      // brought screens full of interface text with them.
+      `4. Scene: one specific place or moment where the purpose and the sound ` +
+      `meet, so the cover shows both what the playlist is for and what it ` +
+      `sounds like. Show ` +
+      `people, places and moments, not equipment, gadgets, devices or ` +
+      `screens. Not abstract energy, fire, lightning or swirls.\n` +
+      // Covers are mostly seen as small thumbnails, where dim, empty scenes
+      // turned to mud in testing.
+      `5. Palette and lighting that come from the music and its era, bold ` +
+      `enough to read as a small thumbnail: strong contrast, saturated colour ` +
+      `and one clear focal point. Avoid dim, murky or mostly empty frames.\n` +
+      `6. The fox: this is cover art for PlaylistFox, so exactly one fox ` +
+      `appears, but it serves the scene rather than being its subject. Put it ` +
+      `where it fits naturally, off-centre or in the foreground, sharing the ` +
+      `frame with the scene. It should be easy to spot once you look, not ` +
+      `hidden. Avoid a fox standing in the centre facing the viewer.\n\n` +
+      `Then write one image-generation prompt of 3–5 sentences for a square ` +
+      `cover: the medium first, then the scene and composition, then palette ` +
+      `and lighting, then where the fox is. Include ${BRAND_ACCENT} as a small ` +
+      `accent, not the main colour.\n\n` +
+      `Rules: describe colours in words only, never as hex codes or numbers. ` +
+      `The image must contain no text, letters, words or logos, so no signs, ` +
+      `band names, model names or badges on cars, or writing on posters, shirts ` +
+      `or instruments. Don't name specific product models either, since the ` +
+      `image model paints names as text. The artwork fills the whole square ` +
+      `edge to edge, with no border, frame or poster edges. Don't depict ` +
+      `or name real musicians, and don't recreate real album covers. Output ` +
+      `only the prompt itself, nothing else.`,
   });
 
   return text.trim();
@@ -146,6 +178,15 @@ async function toSpotifyJpeg(bytes: Uint8Array): Promise<string> {
   return small.toString("base64");
 }
 
+async function toFullJpeg(bytes: Uint8Array): Promise<Buffer> {
+  return await sharp(Buffer.from(bytes))
+    .resize(1024, 1024, {
+      fit: "cover",
+    })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+}
+
 /**
  * Generate cover art for a playlist from its tracks. Does not upload anything —
  * the caller shows a preview and uploads on confirmation.
@@ -166,7 +207,11 @@ export async function generatePlaylistCover(input: {
   const prompt = `${artDirection}\n\n${BRAND_DIRECTIVE}`;
 
   const imageBytes = await renderCover(prompt);
-  const jpegBase64 = await toSpotifyJpeg(imageBytes);
 
-  return { jpegBase64, prompt };
+  const [jpegBase64, fullJpeg] = await Promise.all([
+    toSpotifyJpeg(imageBytes),
+    toFullJpeg(imageBytes),
+  ]);
+
+  return { jpegBase64, prompt, fullJpeg };
 }

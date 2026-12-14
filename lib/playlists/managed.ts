@@ -95,16 +95,24 @@ function scheduleStaleMetadataRefresh(userId: string, subscriptions: WithSubs) {
     if (!token) return;
 
     await Promise.all(
-      targets.map(async ({ spotifyId, id, type }) => {
+      targets.map(async ({ spotifyId, id, type, playlist }) => {
         try {
           const res = await spotifyFetch(
-            `https://api.spotify.com/v1/playlists/${spotifyId}?fields=items.total,tracks.total`,
+            // `images` too: a cover applied through the API (or changed in
+            // Spotify) only shows up here. Without it, a newly applied cover
+            // waited for a sync that happened to add tracks.
+            `https://api.spotify.com/v1/playlists/${spotifyId}?fields=items.total,tracks.total,images`,
             { headers: { Authorization: `Bearer ${token}` } },
           );
           if (!res.ok) return;
           const data = await res.json();
           const updateData = {
             trackCount: data.items?.total ?? data.tracks?.total,
+            // A cover kept on our CDN (coverKey) stays; Spotify's URL would
+            // only be its resized copy of the same image.
+            ...(!playlist.coverKey && data.images?.[0]?.url
+              ? { imageUrl: data.images[0].url as string }
+              : {}),
             lastMetadataRefreshAt: new Date(),
           };
           if (type === "managed") {

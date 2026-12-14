@@ -41,6 +41,8 @@ const nextConfig = {
       { protocol: "https", hostname: "**.scdn.co" },
       { protocol: "https", hostname: "**.spotifycdn.com" },
       { protocol: "https", hostname: "**.mzstatic.com" },
+      // Covers generated and applied in PlaylistFox (see infra/cdn.tf).
+      { protocol: "https", hostname: "*.cloudfront.net" },
     ],
   },
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
