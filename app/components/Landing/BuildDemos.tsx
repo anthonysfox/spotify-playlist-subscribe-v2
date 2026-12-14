@@ -293,7 +293,16 @@ export function MoodDemo() {
 
 /* ---------------- Cover art ---------------- */
 
-const COVERS = [
+// `prompt` is the art director's prompt exactly as the pipeline wrote it
+// (minus the brand rules appended to every one). Only covers made after
+// prompts were saved to S3 have one; the rest just have a summary.
+const COVERS: { file: string; name: string; shows: string; prompt?: string }[] = [
+  {
+    file: "rave-prep",
+    name: "Rave Prep",
+    shows: "A glowing, angular fox with burning orange eyes on a rooftop over a neon city.",
+    prompt: "A sleek, angular fox, its form illuminated by glowing lines, stands poised on the edge of an abstract, futuristic cityscape that pulsates with rhythmic energy. The art style blends retro-futurism with fluid digital brushstrokes, creating an electrifying atmosphere. Deep, cosmic blues and vibrant magentas define the night, while an intense, warm burnt-orange (#CC5500) emanates from the fox's eyes and hints of distant light sources, creating dramatic backlighting and casting sharp, dynamic shadows. The square composition centers the fox, a solitary, expectant figure on the brink of an exhilarating sonic journey.",
+  },
   {
     file: "cloud-nine",
     name: "Cloud Nine Chill",
@@ -311,14 +320,23 @@ const COVERS = [
   },
 ];
 
-const PIPELINE = ["Playlist", "Art director", "Image model", "Spotify cover"];
+// Grey pills run in the app, orange ones on AWS.
+const PIPELINE: { step: string; aws?: boolean }[] = [
+  { step: "Playlist" },
+  { step: "SQS", aws: true },
+  { step: "Lambda", aws: true },
+  { step: "Art director", aws: true },
+  { step: "Image model", aws: true },
+  { step: "S3", aws: true },
+  { step: "Spotify cover" },
+];
 
 export function CoverDemo() {
   const [sel, setSel] = useState(0);
   const c = COVERS[sel];
   return (
     <div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {COVERS.map((cv, i) => (
           <button
             key={cv.file}
@@ -349,20 +367,39 @@ export function CoverDemo() {
           What the fox painted
         </p>
         <p className="text-mk-ink mt-1 text-[13.5px] leading-snug">{c.shows}</p>
+        {c.prompt && (
+          // keyed so switching covers closes it again
+          <details key={c.file} className="group mt-2">
+            <summary className="text-brand-deep cursor-pointer text-[12px] font-medium select-none">
+              <span className="group-open:hidden">Read the full prompt</span>
+              <span className="hidden group-open:inline">Hide the prompt</span>
+            </summary>
+            <p className="text-mk-ink/80 mt-2 text-[12.5px] leading-relaxed">
+              {c.prompt}
+            </p>
+            <p className="text-mk-gray mt-2 text-[11.5px]">
+              Every prompt also gets the same brand rules: one fox drawn in the
+              scene&apos;s style, a burnt-orange accent, and no text.
+            </p>
+          </details>
+        )}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[12px]">
-        {PIPELINE.map((step, i) => (
+        {PIPELINE.map(({ step, aws }, i) => (
           <span key={step} className="flex items-center gap-1.5">
-            <span className="text-mk-ink rounded-full bg-white px-2.5 py-1 font-medium ring-1 ring-black/10">
+            <span
+              className={`rounded-full px-2.5 py-1 font-medium ${
+                aws
+                  ? "bg-brand/10 text-brand-deep"
+                  : "text-mk-ink bg-white ring-1 ring-black/10"
+              }`}
+            >
               {step}
             </span>
             {i < PIPELINE.length - 1 && <span className="text-mk-gray">›</span>}
           </span>
         ))}
-        <span className="bg-brand/10 text-brand-deep ml-1 rounded-full px-2.5 py-1 font-medium">
-          Next: SQS + Lambda
-        </span>
       </div>
     </div>
   );

@@ -433,9 +433,9 @@ export const HomePage = () => {
               <BuildCard
                 wide
                 spark="I passed my AWS certification,"
-                title="so the covers are moving to the cloud."
-                body="An AI art director reads each playlist and an image model paints a fox cover to match. These are real ones from my playlists, so click around. Next, that job moves onto SQS and Lambda, set up with Terraform."
-                tags={["AWS", "Lambda", "Terraform"]}
+                title="so I moved the covers to the cloud."
+                body="An AI art director reads each playlist and an image model paints a fox cover to match. Each job goes through an SQS queue to a Lambda, which leaves the finished cover in S3. It's all set up with Terraform. These are real ones from my playlists, so click around."
+                tags={["AWS", "SQS", "Lambda", "S3", "Terraform"]}
               >
                 <CoverDemo />
               </BuildCard>
