@@ -59,18 +59,26 @@ export async function enqueueCoverArt(job: CoverArtJob): Promise<void> {
 
 export type CoverArtResult =
   | { status: "pending" }
-  | { status: "done"; jpegBase64: string; prompt: string }
+  | {
+      status: "done";
+      jpegBase64: string;
+      prompt: string;
+      /** 1024px version; absent for jobs from Lambdas older than this field. */
+      fullJpegBase64?: string;
+    }
   | { status: "failed"; error: string };
 
 /**
  * Look in S3 for what the Lambda wrote under `key`:
- *   key.error.json → failed   key.jpg (+ key.json) → done   nothing → pending
+ *   key.error.json → failed   key.jpg (+ key.json, key.full.jpg) → done
+ *   nothing → pending
  */
 export async function getCoverArtResult(key: string): Promise<CoverArtResult> {
-  const [errorBody, jpegBase64, promptBytes] = await Promise.all([
+  const [errorBody, jpegBase64, promptBytes, fullJpegBase64] = await Promise.all([
     readObject(`${key}.error.json`),
     readObject(`${key}.jpg`, "base64"),
     readObject(`${key}.json`),
+    readObject(`${key}.full.jpg`, "base64"),
   ]);
 
   // 1. Check for worker failure first
@@ -91,6 +99,7 @@ export async function getCoverArtResult(key: string): Promise<CoverArtResult> {
     status: "done",
     jpegBase64,
     prompt: promptData.prompt,
+    ...(fullJpegBase64 && { fullJpegBase64 }),
   };
 }
 

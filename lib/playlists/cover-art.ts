@@ -22,9 +22,11 @@ export const MAX_TRACKS = 50;
 // for margin (180 KB → ~240 KB base64).
 const MAX_BYTES = 180 * 1024;
 
-// PlaylistFox's brand identity, its burnt-orange accent. Every cover carries a
-// fox motif so the whole set reads as one brand regardless of the music's mood.
-const BRAND_ACCENT = "#CC5500";
+// PlaylistFox's brand identity, its burnt-orange accent (#CC5500). Every cover
+// carries a fox motif so the whole set reads as one brand regardless of the
+// music's mood. The colour is described in words only: given the hex code, the
+// image model painted "#CC550" onto a neon sign as text.
+const BRAND_ACCENT = "deep burnt orange, the colour of embers and rust";
 
 // Appended verbatim to the final image prompt. Kept separate from the art
 // director's creative prompt so the fox and brand colour are guaranteed on every
@@ -33,7 +35,7 @@ const BRAND_DIRECTIVE =
   `Non-negotiable brand requirements: feature a single stylized fox as a ` +
   `natural focal element of the scene, rendered in the same art style as the ` +
   `rest of the image (not a sticker or logo pasted on top). Work a warm ` +
-  `burnt-orange accent (${BRAND_ACCENT}) into the palette. Absolutely no text, ` +
+  `accent of ${BRAND_ACCENT} into the palette. Absolutely no text, ` +
   `letters, words, numbers, watermarks or logos anywhere in the image.`;
 
 export interface CoverArtResult {
@@ -41,6 +43,8 @@ export interface CoverArtResult {
   jpegBase64: string;
   /** The art-direction prompt that produced it, for display / regeneration. */
   prompt: string;
+  /** 1024px JPEG bytes, for downloads. not sent to spotify */
+  fullJpeg: Buffer;
 }
 
 /**
@@ -78,8 +82,8 @@ async function buildArtDirection(
       `Describe subject, art style, colour palette, lighting and composition. ` +
       `This is cover art for "PlaylistFox", so build the scene around a single ` +
       `stylized fox as its focal character, posed or placed to fit the music's ` +
-      `mood, and let a warm burnt-orange (${BRAND_ACCENT}) run through the ` +
-      `palette. Keep it evocative and abstract enough to avoid any real artist's ` +
+      `mood, and let ${BRAND_ACCENT} run through the palette. Describe ` +
+      `colours in words only, never as hex codes or numbers. Keep it evocative and abstract enough to avoid any real artist's ` +
       `likeness or trademarked imagery. The image must contain NO text, letters, ` +
       `words or logos. Output only the prompt itself, nothing else.`,
   });
@@ -129,6 +133,15 @@ async function toSpotifyJpeg(bytes: Uint8Array): Promise<string> {
   return small.toString("base64");
 }
 
+async function toFullJpeg(bytes: Uint8Array): Promise<Buffer> {
+  return await sharp(Buffer.from(bytes))
+    .resize(1024, 1024, {
+      fit: "cover",
+    })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+}
+
 /**
  * Generate cover art for a playlist from its tracks. Does not upload anything —
  * the caller shows a preview and uploads on confirmation.
@@ -149,7 +162,11 @@ export async function generatePlaylistCover(input: {
   const prompt = `${artDirection}\n\n${BRAND_DIRECTIVE}`;
 
   const imageBytes = await renderCover(prompt);
-  const jpegBase64 = await toSpotifyJpeg(imageBytes);
 
-  return { jpegBase64, prompt };
+  const [jpegBase64, fullJpeg] = await Promise.all([
+    toSpotifyJpeg(imageBytes),
+    toFullJpeg(imageBytes),
+  ]);
+
+  return { jpegBase64, prompt, fullJpeg };
 }

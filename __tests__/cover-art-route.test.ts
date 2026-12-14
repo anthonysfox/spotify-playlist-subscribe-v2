@@ -166,6 +166,20 @@ describe("GET /cover-art?job=", () => {
     });
   });
 
+  it("adds a full-size data URL when the 1024px version exists", async () => {
+    mockGetResult.mockResolvedValue({
+      status: "done",
+      jpegBase64: "AAAA",
+      prompt: "p",
+      fullJpegBase64: "BBBB",
+    });
+    const { body } = await readJson(await getJob(KEY));
+
+    expect(body.fullImage).toBe("data:image/jpeg;base64,BBBB");
+    // The raw full-size base64 isn't sent twice; the data URL carries it.
+    expect(body).not.toHaveProperty("fullJpegBase64");
+  });
+
   it("returns failed with 200 so the client reads the job's error", async () => {
     mockGetResult.mockResolvedValue({
       status: "failed",

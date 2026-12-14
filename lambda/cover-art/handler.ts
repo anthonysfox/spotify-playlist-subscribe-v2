@@ -71,9 +71,18 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
       // failure and can leave an error marker for the website.
       await ensureApiKey();
       const job = JSON.parse(record.body);
-      const { jpegBase64, prompt } = await generatePlaylistCover(job);
+      const { jpegBase64, fullJpeg, prompt } = await generatePlaylistCover(job);
 
-      // write the sidecar first: the .jpg appearing is the "done" signal
+      // Write the sidecars first: the .jpg appearing is the "done" signal, so
+      // once it exists the website can read .json and .full.jpg safely.
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: process.env.COVER_ART_BUCKET,
+          Key: `${job.key}.full.jpg`,
+          Body: fullJpeg,
+          ContentType: "image/jpeg",
+        }),
+      );
       await s3.send(
         new PutObjectCommand({
           Bucket: process.env.COVER_ART_BUCKET,

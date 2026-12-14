@@ -204,9 +204,13 @@ export async function GET(
     const result = await getCoverArtResult(jobKey);
 
     if (result.status === "done") {
+      const { fullJpegBase64, ...rest } = result;
       return NextResponse.json({
-        ...result,
+        ...rest,
         image: `data:image/jpeg;base64,${result.jpegBase64}`,
+        ...(fullJpegBase64 && {
+          fullImage: `data:image/jpeg;base64,${fullJpegBase64}`,
+        }),
       });
     }
 

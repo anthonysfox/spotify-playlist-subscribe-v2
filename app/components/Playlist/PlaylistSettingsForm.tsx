@@ -120,6 +120,8 @@ export function PlaylistSettingsForm({
   );
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [coverPayload, setCoverPayload] = useState<string | null>(null);
+  // 1024px data URL for downloading; Spotify only gets the 640px payload.
+  const [coverFull, setCoverFull] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState<
     "idle" | "generating" | "applying"
   >("idle");
@@ -261,6 +263,7 @@ export function PlaylistSettingsForm({
         if (result.status === "done") {
           setCoverPreview(result.image);
           setCoverPayload(result.jpegBase64);
+          setCoverFull(result.fullImage ?? null);
           return;
         }
         // "pending": keep waiting.
@@ -291,6 +294,7 @@ export function PlaylistSettingsForm({
       updateManagedPlaylist(playlist.id, { imageUrl: coverPreview });
       setCoverPreview(null);
       setCoverPayload(null);
+      setCoverFull(null);
       toast.success("Cover art updated — Spotify may take a moment.");
     } catch (e: any) {
       toast.error(e?.message || "Couldn't apply cover art");
@@ -597,6 +601,15 @@ export function PlaylistSettingsForm({
                       <span className="text-ink-35 text-[10.5px]">
                         Generated
                       </span>
+                      {coverFull && (
+                        <a
+                          href={coverFull}
+                          download={`${playlist.name} cover.jpg`}
+                          className="text-ink-70 text-[10.5px] underline"
+                        >
+                          Full size
+                        </a>
+                      )}
                     </div>
                   </div>
                   <div className="mt-3 flex gap-2">
