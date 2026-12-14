@@ -74,7 +74,7 @@ export function describeProposal(
       }
 
       return {
-        heading: `Create "${newPlaylistName ?? "New Playlist"} from ${sourcePlaylist.name}`,
+        heading: `Create "${newPlaylistName ?? "New Playlist"}" from ${sourcePlaylist.name}`,
         lines: [
           `${plural(sourcePlaylist.trackCount, "track")} on ${PROVIDER_NAME[provider]}`,
           `New tracks added ${freq}`,
