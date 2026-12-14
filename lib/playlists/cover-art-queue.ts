@@ -1,4 +1,9 @@
-import { S3Client, GetObjectCommand, NoSuchKey } from "@aws-sdk/client-s3";
+import {
+  CopyObjectCommand,
+  GetObjectCommand,
+  NoSuchKey,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import { MAX_TRACKS, type generatePlaylistCover } from "./cover-art";
 
@@ -120,4 +125,43 @@ async function readObject(
       throw error; // Re-throw unexpected errors (e.g., 403, network issues)
     }
   }
+}
+
+/** Applied covers are kept only when there's a CDN to serve them from. */
+export function isCoverSavingConfigured(): boolean {
+  return Boolean(process.env.COVER_ART_CDN_URL);
+}
+
+/**
+ * Keep an applied cover: copy the job's image from previews/ (deleted after a
+ * day) to covers/, keeping the job's UUID so the two can be matched up, and
+ * return the new key and its CloudFront URL. CopyObject runs inside S3, so the
+ * image never passes through this server.
+ *
+ * Prefers the 1024px `.full.jpg`; jobs from before it existed only have the
+ * 640px `.jpg`.
+ */
+export async function saveCover(
+  jobKey: string,
+  hasFullSize: boolean,
+): Promise<{ key: string; url: string }> {
+  const bucket = env("COVER_ART_BUCKET");
+  const source = `${jobKey}${hasFullSize ? ".full.jpg" : ".jpg"}`;
+  const key = `${jobKey.replace(/^previews\//, "covers/")}.jpg`;
+
+  await s3.send(
+    new CopyObjectCommand({
+      Bucket: bucket,
+      // "bucket/key", URL-encoded, is how S3 names the object to copy.
+      CopySource: encodeURI(`${bucket}/${source}`),
+      Key: key,
+      // REPLACE so the cache header below is set rather than copied from the
+      // preview. Every key is new, so browsers and CloudFront can keep it.
+      MetadataDirective: "REPLACE",
+      ContentType: "image/jpeg",
+      CacheControl: "public, max-age=31536000, immutable",
+    }),
+  );
+
+  return { key, url: `${env("COVER_ART_CDN_URL").replace(/\/$/, "")}/${key}` };
 }

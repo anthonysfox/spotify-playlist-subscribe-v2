@@ -119,7 +119,8 @@ export function PlaylistSettingsForm({
     playlist.imageUrl ?? null,
   );
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
-  const [coverPayload, setCoverPayload] = useState<string | null>(null);
+  // The finished job's key; PUT applies the cover by key, not by bytes.
+  const [coverJob, setCoverJob] = useState<string | null>(null);
   // 1024px data URL for downloading; Spotify only gets the 640px payload.
   const [coverFull, setCoverFull] = useState<string | null>(null);
   const [coverBusy, setCoverBusy] = useState<
@@ -262,7 +263,7 @@ export function PlaylistSettingsForm({
           throw new Error(result?.error || "Couldn't generate cover art");
         if (result.status === "done") {
           setCoverPreview(result.image);
-          setCoverPayload(result.jpegBase64);
+          setCoverJob(data.job);
           setCoverFull(result.fullImage ?? null);
           return;
         }
@@ -277,7 +278,7 @@ export function PlaylistSettingsForm({
   };
 
   const applyCover = async () => {
-    if (!coverPayload) return;
+    if (!coverJob) return;
     setCoverBusy("applying");
     try {
       const resp = await fetch(
@@ -285,15 +286,18 @@ export function PlaylistSettingsForm({
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jpegBase64: coverPayload }),
+          body: JSON.stringify({ job: coverJob }),
         },
       );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data?.error || "Couldn't apply cover art");
-      setCoverUrl(coverPreview);
-      updateManagedPlaylist(playlist.id, { imageUrl: coverPreview });
+      // The CloudFront copy when the server saved one; otherwise show the
+      // preview until the next metadata refresh brings Spotify's URL.
+      const applied = data?.imageUrl ?? coverPreview;
+      setCoverUrl(applied);
+      updateManagedPlaylist(playlist.id, { imageUrl: applied });
       setCoverPreview(null);
-      setCoverPayload(null);
+      setCoverJob(null);
       setCoverFull(null);
       toast.success("Cover art updated — Spotify may take a moment.");
     } catch (e: any) {

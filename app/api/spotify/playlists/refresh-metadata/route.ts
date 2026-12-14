@@ -66,7 +66,11 @@ export async function POST(request: NextRequest) {
           where: { id: playlistId },
           data: {
             name: spotifyData.name,
-            imageUrl: spotifyData.images?.[0]?.url || managedPlaylist.imageUrl,
+            // Keep a cover applied from PlaylistFox (served from our CDN)
+            // rather than swapping in Spotify's resized copy of it.
+            imageUrl: managedPlaylist.coverKey
+              ? managedPlaylist.imageUrl
+              : spotifyData.images?.[0]?.url || managedPlaylist.imageUrl,
             trackCount: spotifyData.tracks?.total || managedPlaylist.trackCount,
             lastMetadataRefreshAt: new Date(),
           },

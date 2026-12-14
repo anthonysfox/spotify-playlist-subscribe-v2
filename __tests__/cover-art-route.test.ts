@@ -14,6 +14,10 @@ const {
   mockEnqueue,
   mockGetResult,
   mockConfigured,
+  mockSaveConfigured,
+  mockSaveCover,
+  mockUpdate,
+  mockSetCover,
 } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockFindFirst: vi.fn(),
@@ -21,11 +25,15 @@ const {
   mockEnqueue: vi.fn(),
   mockGetResult: vi.fn(),
   mockConfigured: vi.fn(),
+  mockSaveConfigured: vi.fn(),
+  mockSaveCover: vi.fn(),
+  mockUpdate: vi.fn(),
+  mockSetCover: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mockAuth }));
 vi.mock("@/lib/db/prisma", () => ({
-  default: { managedPlaylist: { findFirst: mockFindFirst } },
+  default: { managedPlaylist: { findFirst: mockFindFirst, update: mockUpdate } },
 }));
 vi.mock("@/lib/music", () => ({
   getProvider: () => ({ forUser: mockForUser }),
@@ -34,9 +42,11 @@ vi.mock("@/lib/playlists/cover-art-queue", () => ({
   enqueueCoverArt: mockEnqueue,
   getCoverArtResult: mockGetResult,
   isCoverArtQueueConfigured: mockConfigured,
+  isCoverSavingConfigured: mockSaveConfigured,
+  saveCover: mockSaveCover,
 }));
 
-import { GET, POST } from "@/app/api/music/playlists/[id]/cover-art/route";
+import { GET, POST, PUT } from "@/app/api/music/playlists/[id]/cover-art/route";
 
 const ADMIN = "user_admin";
 const PLAYLIST_ID = "cmabc123playlist";
@@ -70,6 +80,7 @@ beforeEach(() => {
   mockConfigured.mockReturnValue(true);
   mockForUser.mockResolvedValue({
     capabilities: { setCoverImage: true },
+    setPlaylistCover: mockSetCover,
     getPlaylistTracks: vi.fn().mockResolvedValue([{ name: "Song", artists: ["A"] }]),
   });
 });
@@ -160,7 +171,6 @@ describe("GET /cover-art?job=", () => {
     expect(status).toBe(200);
     expect(body).toEqual({
       status: "done",
-      jpegBase64: "AAAA",
       prompt: "a neon skyline",
       image: "data:image/jpeg;base64,AAAA",
     });
@@ -176,8 +186,9 @@ describe("GET /cover-art?job=", () => {
     const { body } = await readJson(await getJob(KEY));
 
     expect(body.fullImage).toBe("data:image/jpeg;base64,BBBB");
-    // The raw full-size base64 isn't sent twice; the data URL carries it.
+    // The raw base64 isn't sent twice; the data URLs carry it.
     expect(body).not.toHaveProperty("fullJpegBase64");
+    expect(body).not.toHaveProperty("jpegBase64");
   });
 
   it("returns failed with 200 so the client reads the job's error", async () => {
@@ -199,5 +210,94 @@ describe("GET /cover-art?job=", () => {
 
     expect(status).toBe(500);
     expect(JSON.stringify(body)).not.toContain("bucket-name");
+  });
+});
+
+describe("PUT /cover-art", () => {
+  const CDN_URL = `https://d123.cloudfront.net/covers/${PLAYLIST_ID}/${UUID}.jpg`;
+  const put = (body: unknown) =>
+    PUT(
+      new Request(URL_BASE, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      params(),
+    );
+
+  beforeEach(() => {
+    mockSaveConfigured.mockReturnValue(true);
+    // clearAllMocks keeps implementations, so undo the rejection test's.
+    mockSetCover.mockResolvedValue(undefined);
+    mockGetResult.mockResolvedValue({
+      status: "done",
+      jpegBase64: "SMALL",
+      prompt: "a fox at a lake",
+      fullJpegBase64: "BIG",
+    });
+    mockSaveCover.mockResolvedValue({
+      key: `covers/${PLAYLIST_ID}/${UUID}.jpg`,
+      url: CDN_URL,
+    });
+  });
+
+  it("uploads the 640px image, keeps the full one, and points imageUrl at it", async () => {
+    const { status, body } = await readJson(await put({ job: KEY }));
+
+    expect(status).toBe(200);
+    expect(body.imageUrl).toBe(CDN_URL);
+    expect(mockSaveCover).toHaveBeenCalledWith(KEY, true);
+    expect(mockSetCover).toHaveBeenCalledWith("spotify123", "SMALL");
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { id: PLAYLIST_ID },
+      data: {
+        imageUrl: CDN_URL,
+        coverKey: `covers/${PLAYLIST_ID}/${UUID}.jpg`,
+        coverPrompt: "a fox at a lake",
+      },
+    });
+  });
+
+  it.each([
+    ["no job", {}],
+    ["raw image bytes instead of a job", { jpegBase64: "AAAA" }],
+    ["another playlist's job", { job: `previews/${OTHER_PLAYLIST_ID}/${UUID}` }],
+  ])("404s on %s without touching S3 or Spotify", async (_label, body) => {
+    expect((await put(body)).status).toBe(404);
+    expect(mockGetResult).not.toHaveBeenCalled();
+    expect(mockSetCover).not.toHaveBeenCalled();
+  });
+
+  it("409s when the job isn't done (or its preview expired)", async () => {
+    mockGetResult.mockResolvedValue({ status: "pending" });
+
+    expect((await put({ job: KEY })).status).toBe(409);
+    expect(mockSaveCover).not.toHaveBeenCalled();
+    expect(mockSetCover).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the provider's copy when no CDN is configured", async () => {
+    mockSaveConfigured.mockReturnValue(false);
+
+    const { body } = await readJson(await put({ job: KEY }));
+
+    expect(body.imageUrl).toBeNull();
+    expect(mockSaveCover).not.toHaveBeenCalled();
+    expect(mockSetCover).toHaveBeenCalled();
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { id: PLAYLIST_ID },
+      data: { lastMetadataRefreshAt: new Date(0) },
+    });
+  });
+
+  it("doesn't save anything to the database when Spotify rejects the upload", async () => {
+    mockSetCover.mockRejectedValue(new Error("Spotify 502"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { status, body } = await readJson(await put({ job: KEY }));
+
+    expect(status).toBe(500);
+    expect(body.error).not.toContain("Spotify 502");
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 });

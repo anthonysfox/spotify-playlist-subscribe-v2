@@ -72,6 +72,15 @@ Run `pnpm test` and `npx tsc --noEmit` after changes.
 - Search must filter on `status = 'INDEXED'`. There's no vector index yet (an exact scan is fine at this size); Prisma drops hand-made HNSW indexes as drift, so add one in a migration with a comment when it's needed.
 - Backfill waiting tracks with `pnpm tsx --env-file=.env scripts/backfill-tracks.ts` (`--limit N`, `--retry-failed`).
 
+## Cover Art
+
+Admin-only (`NEXT_PUBLIC_ADMIN_USER_ID`). Generation runs on AWS, defined in `infra/` (Terraform, S3 state backend; `pnpm build:lambda` before `terraform apply` when `lambda/` or `lib/playlists/cover-art.ts` changes):
+
+- `POST /api/music/playlists/[id]/cover-art` sends a job to SQS and returns its key, `previews/<playlist id>/<uuid>`, with a 202. The Lambda (`lambda/cover-art/handler.ts`) runs `generatePlaylistCover` and writes `<key>.json` (prompt), `<key>.full.jpg` (1024px) and then `<key>.jpg` (640px, for Spotify), which is the "done" signal. On its final attempt it writes `<key>.error.json`.
+- `GET ?job=` reports pending/done/failed from S3; `PUT { job }` applies a cover. Both check the key's shape and that its playlist id is the caller's playlist before touching S3. PUT never accepts image bytes.
+- Applying copies the full-size image to `covers/` (permanent; `previews/` expires after a day), served by CloudFront with Origin Access Control. `ManagedPlaylist.coverKey` marks a cover applied from PlaylistFox; while it's set, metadata refreshes don't replace `imageUrl` with the provider's copy.
+- The prompt (`buildArtDirection` + `BRAND_DIRECTIVE`) was tuned against real playlists; the code comments record why each rule exists. Describe colours in words (a hex code got painted as text), keep example scenes out (the model copies them), and test changes on a few genres before committing.
+
 ## Assistant and MCP
 
 - `/api/chat` — chat assistant (`google/gemini-2.5-flash` via the AI Gateway) with tools in `lib/agent/tools.ts`.
@@ -93,4 +102,4 @@ Run `pnpm test` and `npx tsc --noEmit` after changes.
 
 ## Environment
 
-`POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`, Clerk keys, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`, `GOOGLE_GENERATIVE_AI_API_KEY` (curator), `LASTFM_API_KEY` (track tags), `AI_GATEWAY_API_KEY` (assistant, generation, cover art, vibe profiles, embeddings). Optional: model overrides (`CURATOR_MODEL`, `VIBE_PROFILE_MODEL`, `VIBE_PROFILE_MIN_INTERVAL_MS` (default 0; 4500 if pointed at Gemini's free tier), `GENERATE_PLAYLIST_MODEL`, `COVER_ART_*_MODEL`), `APPLE_MUSIC_TEAM_ID` / `APPLE_MUSIC_KEY_ID` / `APPLE_MUSIC_PRIVATE_KEY`.
+`POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`, Clerk keys, `NEXT_PUBLIC_APP_URL`, `CRON_SECRET`, `GOOGLE_GENERATIVE_AI_API_KEY` (curator), `LASTFM_API_KEY` (track tags), `AI_GATEWAY_API_KEY` (assistant, generation, cover art, vibe profiles, embeddings). Optional: model overrides (`CURATOR_MODEL`, `VIBE_PROFILE_MODEL`, `VIBE_PROFILE_MIN_INTERVAL_MS` (default 0; 4500 if pointed at Gemini's free tier), `GENERATE_PLAYLIST_MODEL`, `COVER_ART_*_MODEL`), `APPLE_MUSIC_TEAM_ID` / `APPLE_MUSIC_KEY_ID` / `APPLE_MUSIC_PRIVATE_KEY`. Cover art: `PLAYLISTFOX_AWS_ACCESS_KEY_ID` / `PLAYLISTFOX_AWS_SECRET_ACCESS_KEY`, `COVER_ART_QUEUE_URL`, `COVER_ART_BUCKET`, and `COVER_ART_CDN_URL` (the `cover_art_cdn_url` Terraform output; without it, applied covers aren't kept and the app shows the provider's copy). The Lambda reads the AI Gateway key from SSM (`/playlistfox/ai-gateway-api-key`).

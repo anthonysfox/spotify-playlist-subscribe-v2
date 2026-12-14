@@ -555,9 +555,11 @@ async function syncSinglePlaylist(
       }
     }
 
-    // Refresh playlist metadata from the provider if tracks were added
+    // Refresh playlist metadata from the provider if tracks were added. A
+    // cover the user applied from PlaylistFox (coverKey) is kept: the
+    // provider's URL would only be its resized copy of the same image.
     let updatedImageUrl = managedPlaylist.imageUrl;
-    if (totalTracksAdded > 0) {
+    if (totalTracksAdded > 0 && !managedPlaylist.coverKey) {
       try {
         const refreshed = await client.getPlaylist(externalPlaylistId);
         updatedImageUrl = refreshed?.imageUrl || managedPlaylist.imageUrl;

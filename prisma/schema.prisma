@@ -132,6 +132,14 @@ model ManagedPlaylist {
 
   imageUrl String? @db.VarChar(512)
 
+  // Our own copy of a generated cover the user applied: covers/<id>/<uuid>.jpg
+  // in the cover-art bucket, served through CloudFront. While set, imageUrl
+  // points at that copy and metadata refreshes leave it alone, so the
+  // provider's resized version doesn't replace it.
+  coverKey    String? @db.VarChar(255)
+  // The art-direction prompt that produced the applied cover.
+  coverPrompt String? @db.Text
+
   trackCount Int @default(0)
 
   syncInterval SubscriptionFrequency
