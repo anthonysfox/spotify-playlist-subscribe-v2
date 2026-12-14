@@ -38,10 +38,28 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const DESCRIPTION =
+  "Keep your Spotify playlists fresh with new songs from the playlists you follow, added automatically.";
+
 export const metadata: Metadata = {
+  // Makes the share image (app/opengraph-image.tsx) an absolute URL, which
+  // link previewers need.
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://www.playlistfox.com",
+  ),
   title: "PlaylistFox - Automatic Playlist Updates",
-  description:
-    "Keep your Spotify and Apple Music playlists fresh with automatic track updates from your favorite sources",
+  description: DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: "PlaylistFox",
+    title: "PlaylistFox: every playlist I love, in one place",
+    description: DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "PlaylistFox: every playlist I love, in one place",
+    description: DESCRIPTION,
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
