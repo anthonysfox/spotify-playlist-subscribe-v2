@@ -1,16 +1,22 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import prisma from "@/lib/db/prisma";
 import { getProvider } from "@/lib/music";
 import {
-  generatePlaylistCover,
-  isCoverArtConfigured,
-} from "@/lib/playlists/cover-art";
+  enqueueCoverArt,
+  getCoverArtResult,
+  isCoverArtQueueConfigured,
+} from "@/lib/playlists/cover-art-queue";
 
-// sharp needs the Node runtime (not edge), and image generation is slow enough
-// to want a generous ceiling.
+// Generation itself runs in a Lambda now (lib/playlists/cover-art-queue.ts);
+// this route only reads tracks, queues the job, and checks S3 for the result.
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
+// previews/<playlist id>/<uuid>, nothing else. The playlist id is a cuid
+// (lowercase letters and digits); the uuid is what crypto.randomUUID() makes.
+const JOB_KEY =
+  /^previews\/([a-z0-9]+)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /** The managed playlist for `id`, but only if `userId` owns it. */
 async function loadOwnedPlaylist(userId: string, id: string) {
@@ -29,8 +35,9 @@ function isAdmin(userId: string): boolean {
 }
 
 /**
- * POST — generate cover art and return it as a preview. Nothing is written to
- * the music service here; the client uploads it via PUT once the user confirms.
+ * POST — start generating cover art. Queues a job for the Lambda and returns
+ * its key right away (202); the client polls GET with that key for the result.
+ * Nothing is written to the music service; PUT does that once the user confirms.
  */
 export async function POST(
   _request: Request,
@@ -43,7 +50,7 @@ export async function POST(
   if (!isAdmin(userId))
     return NextResponse.json({ error: "Not available" }, { status: 403 });
 
-  if (!isCoverArtConfigured()) {
+  if (!isCoverArtQueueConfigured()) {
     return NextResponse.json(
       { error: "Cover-art generation isn't configured on this server." },
       { status: 503 },
@@ -81,23 +88,24 @@ export async function POST(
       );
     }
 
-    const { jpegBase64, prompt } = await generatePlaylistCover({
+    // The playlist's database id goes in the key so GET can refuse a key that
+    // belongs to a different playlist; the UUID makes it unguessable and keeps
+    // two clicks from overwriting each other. `previews/` is the only prefix
+    // the IAM policies allow, and S3 deletes it after a day.
+    const key = `previews/${playlist.id}/${crypto.randomUUID()}`;
+
+    await enqueueCoverArt({
+      key,
       playlistName: playlist.name,
       tracks,
       vibePrompt: playlist.vibePrompt,
     });
 
-    // `image` is a ready-to-render data URL; `jpegBase64` is the exact payload
-    // the client sends back to PUT if they keep it.
-    return NextResponse.json({
-      image: `data:image/jpeg;base64,${jpegBase64}`,
-      jpegBase64,
-      prompt,
-    });
+    return NextResponse.json({ job: key }, { status: 202 });
   } catch (error: any) {
-    console.error("Cover art generation failed:", error);
+    console.error("Couldn't queue cover art:", error);
     return NextResponse.json(
-      { error: error?.message ?? "Cover art generation failed" },
+      { error: "Couldn't start cover art generation" },
       { status: 500 },
     );
   }
@@ -163,6 +171,50 @@ export async function PUT(
     console.error("Cover art upload failed:", error);
     return NextResponse.json(
       { error: error?.message ?? "Cover art upload failed" },
+      { status: 500 },
+    );
+  }
+}
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { userId } = await auth();
+  if (!userId)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  if (!isAdmin(userId))
+    return NextResponse.json({ error: "Not available" }, { status: 403 });
+
+  const { id } = await params;
+  const playlist = await loadOwnedPlaylist(userId, id);
+  if (!playlist)
+    return NextResponse.json({ error: "Playlist not found" }, { status: 404 });
+
+  const jobKey = request.nextUrl.searchParams.get("job");
+  if (!jobKey)
+    return NextResponse.json({ error: "Missing job key" }, { status: 400 });
+
+  const match = jobKey.match(JOB_KEY);
+  if (!match || match[1] !== playlist.id)
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  try {
+    const result = await getCoverArtResult(jobKey);
+
+    if (result.status === "done") {
+      return NextResponse.json({
+        ...result,
+        image: `data:image/jpeg;base64,${result.jpegBase64}`,
+      });
+    }
+
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error("Couldn't read cover art result:", error);
+    return NextResponse.json(
+      { error: "Couldn't check cover art status" },
       { status: 500 },
     );
   }

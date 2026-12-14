@@ -1,5 +1,9 @@
 resource "aws_iam_user" "vercel" {
   name = "playlistfox-vercel"
+
+  lifecycle {
+    ignore_changes = [ tags ]
+  }
 }
 
 data "aws_iam_policy_document" "vercel" {

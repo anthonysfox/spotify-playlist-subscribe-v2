@@ -15,7 +15,7 @@ const IMAGE_MODEL =
   process.env.COVER_ART_IMAGE_MODEL ?? "google/gemini-2.5-flash-image";
 
 // Enough tracks to establish a vibe without spending tokens on a 500-track list.
-const MAX_TRACKS = 50;
+export const MAX_TRACKS = 50;
 
 // Spotify caps the *base64* cover payload at 256 KB, and base64 inflates the
 // raw bytes by ~33%. So the JPEG itself must stay under ~192 KB — target 180 KB

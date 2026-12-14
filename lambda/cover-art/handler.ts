@@ -50,13 +50,26 @@ async function reportFinalFailure(record: SQSRecord, err: unknown) {
   }
 }
 
-export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
-  keyLoaded ??= loadApiKey();
-  await keyLoaded;
+/**
+ * Load the key once per container. A failed load is forgotten rather than
+ * cached, so the next invocation tries again (e.g. after the parameter is
+ * created) instead of failing until AWS recycles the container.
+ */
+function ensureApiKey(): Promise<void> {
+  keyLoaded ??= loadApiKey().catch((err) => {
+    keyLoaded = undefined;
+    throw err;
+  });
+  return keyLoaded;
+}
 
+export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
   const batchItemFailures: { itemIdentifier: string }[] = [];
   for (const record of event.Records) {
     try {
+      // Inside the try so a config failure still counts as this record's
+      // failure and can leave an error marker for the website.
+      await ensureApiKey();
       const job = JSON.parse(record.body);
       const { jpegBase64, prompt } = await generatePlaylistCover(job);
 
