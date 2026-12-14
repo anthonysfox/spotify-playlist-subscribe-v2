@@ -31,11 +31,16 @@ const BRAND_ACCENT = "deep burnt orange, the colour of embers and rust";
 // Appended verbatim to the final image prompt. Kept separate from the art
 // director's creative prompt so the fox and brand colour are guaranteed on every
 // image even if the text model underplays them.
+//
+// The fox is required but deliberately not the subject, and the orange is an
+// accent: when both were framed as the centre of the image, every cover came out
+// as the same heroic orange fox portrait whatever the music was.
 const BRAND_DIRECTIVE =
-  `Non-negotiable brand requirements: feature a single stylized fox as a ` +
-  `natural focal element of the scene, rendered in the same art style as the ` +
-  `rest of the image (not a sticker or logo pasted on top). Work a warm ` +
-  `accent of ${BRAND_ACCENT} into the palette. Absolutely no text, ` +
+  `Brand rules: exactly one fox appears somewhere in the scene, drawn in the ` +
+  `same medium and style as everything else (never a sticker or logo on top). ` +
+  `It does not have to be the subject, but it should be easy to spot: ` +
+  `off-centre or in the foreground, sharing the frame with the scene. Use ${BRAND_ACCENT} only as a small ` +
+  `accent; the rest of the palette follows the music. Absolutely no text, ` +
   `letters, words, numbers, watermarks or logos anywhere in the image.`;
 
 export interface CoverArtResult {
@@ -77,15 +82,50 @@ async function buildArtDirection(
         ? `The owner describes the vibe as: "${vibePrompt.trim()}"\n`
         : "") +
       `\nTracks:\n${summariseTracks(tracks)}\n\n` +
-      `Infer the overall mood, genre, era and energy of this music, then write a ` +
-      `single vivid image-generation prompt (2–4 sentences) for a square cover. ` +
-      `Describe subject, art style, colour palette, lighting and composition. ` +
-      `This is cover art for "PlaylistFox", so build the scene around a single ` +
-      `stylized fox as its focal character, posed or placed to fit the music's ` +
-      `mood, and let ${BRAND_ACCENT} run through the palette. Describe ` +
-      `colours in words only, never as hex codes or numbers. Keep it evocative and abstract enough to avoid any real artist's ` +
-      `likeness or trademarked imagery. The image must contain NO text, letters, ` +
-      `words or logos. Output only the prompt itself, nothing else.`,
+      // Decide concrete things first. Asked only for "mood and energy", the
+      // model drew abstract fire and lightning in a generic digital-painting
+      // style for every genre.
+      `Before writing, decide these for yourself:\n` +
+      `1. Genre and era: what this music sounds like and when it's from. If it ` +
+      `mixes styles, find what they share.\n` +
+      // Illustrated only: in testing, photographic covers put a realistic fox
+      // next to a parked car and read as stock photos.
+      `2. Medium: an illustrated style that suits the genre and era, such as ` +
+      `1970s airbrush, a screen-printed gig poster, a cut-paper collage, a ` +
+      `risograph print, a pulp paperback painting, retro anime cel art, ` +
+      `woodcut, gouache or a glossy 3D render. Not a photograph, and don't ` +
+      `default to a generic digital painting.\n` +
+      // The examples only show how specific to be. Without the "don't reuse"
+      // line the model lifted them verbatim (amps, a tour van, a desert road).
+      `3. Scene: one specific, physical place, moment or object from this ` +
+      `music's world, drawn from these songs, their stories and where people ` +
+      `listen to them. For the level of detail meant: a rain-streaked bus ` +
+      `window at night, a backyard pool after a party, a fogged-up car at a ` +
+      `drive-in. Those are only illustrations, so don't reuse them; invent ` +
+      `something that belongs to this playlist. Not abstract energy, fire, ` +
+      `lightning or swirls.\n` +
+      // Covers are mostly seen as small thumbnails, where dim, empty scenes
+      // turned to mud in testing.
+      `4. Palette and lighting that come from the music and its era, bold ` +
+      `enough to read as a small thumbnail: strong contrast, saturated colour ` +
+      `and one clear focal point. Avoid dim, murky or mostly empty frames.\n` +
+      `5. The fox: this is cover art for PlaylistFox, so exactly one fox ` +
+      `appears, but it serves the scene rather than being its subject. Put it ` +
+      `where it fits naturally, off-centre or in the foreground, sharing the ` +
+      `frame with the scene. It should be easy to spot once you look, not ` +
+      `hidden. Avoid a fox standing in the centre facing the viewer.\n\n` +
+      `Then write one image-generation prompt of 3–5 sentences for a square ` +
+      `cover: the medium first, then the scene and composition, then palette ` +
+      `and lighting, then where the fox is. Include ${BRAND_ACCENT} as a small ` +
+      `accent, not the main colour.\n\n` +
+      `Rules: describe colours in words only, never as hex codes or numbers. ` +
+      `The image must contain no text, letters, words or logos, so no signs, ` +
+      `band names, model names or badges on cars, or writing on posters, shirts ` +
+      `or instruments. Don't name specific product models either, since the ` +
+      `image model paints names as text. The artwork fills the whole square ` +
+      `edge to edge, with no border, frame or poster edges. Don't depict ` +
+      `or name real musicians, and don't recreate real album covers. Output ` +
+      `only the prompt itself, nothing else.`,
   });
 
   return text.trim();
