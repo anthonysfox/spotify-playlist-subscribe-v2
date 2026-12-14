@@ -70,7 +70,14 @@ function sourceCover(name: string, [a, b]: [string, string]) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
     // soft light bloom, top right
-    const r = ctx.createRadialGradient(s * 0.8, s * 0.15, 0, s * 0.8, s * 0.15, s * 0.7);
+    const r = ctx.createRadialGradient(
+      s * 0.8,
+      s * 0.15,
+      0,
+      s * 0.8,
+      s * 0.15,
+      s * 0.7,
+    );
     r.addColorStop(0, "rgba(255,255,255,0.35)");
     r.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = r;
@@ -91,8 +98,15 @@ function sourceCover(name: string, [a, b]: [string, string]) {
     ctx.fillStyle = "#fff";
     ctx.font = `700 64px ${FONT}`;
     const words = name.split(" ");
-    const lines = words.length > 2 ? [words.slice(0, 2).join(" "), words.slice(2).join(" ")] : words.length === 2 && name.length > 11 ? words : [name];
-    lines.reverse().forEach((line, k) => ctx.fillText(line, 40, s - 48 - k * 70));
+    const lines =
+      words.length > 2
+        ? [words.slice(0, 2).join(" "), words.slice(2).join(" ")]
+        : words.length === 2 && name.length > 11
+          ? words
+          : [name];
+    lines
+      .reverse()
+      .forEach((line, k) => ctx.fillText(line, 40, s - 48 - k * 70));
   });
 }
 
@@ -148,7 +162,11 @@ function Card({
 
   useEffect(() => {
     if (group.current && card.current && mirror.current) {
-      onReady({ group: group.current, card: card.current, mirror: mirror.current });
+      onReady({
+        group: group.current,
+        card: card.current,
+        mirror: mirror.current,
+      });
     }
   }, [onReady]);
 
@@ -184,18 +202,20 @@ function Card({
 
 /* ---------- the scene ---------- */
 
-function Scene({
-  progress,
-}: {
-  progress: React.MutableRefObject<number>;
-}) {
+function Scene({ progress }: { progress: React.MutableRefObject<number> }) {
   const { size, camera, pointer } = useThree();
   const narrow = size.width < 640;
-  const CARD = narrow ? 1.25 : 1.7;
+  // Phones get bigger cards fanned tighter: at desktop spacing the fan had to
+  // shrink to fit the width and the covers looked lost in a tall screen.
+  const CARD = narrow ? 1.6 : 1.7;
+  const STEP = narrow ? 0.5 : 1.42;
 
   const fox = useTexture(MERGED_COVER);
   fox.colorSpace = THREE.SRGBColorSpace;
-  const covers = useMemo(() => SOURCES.map((s) => sourceCover(s.name, s.colors)), []);
+  const covers = useMemo(
+    () => SOURCES.map((s) => sourceCover(s.name, s.colors)),
+    [],
+  );
   const mask = useMemo(() => roundedMask(false), []);
   const fade = useMemo(() => roundedMask(true), []);
 
@@ -205,9 +225,24 @@ function Scene({
   const p = useRef(0);
 
   useEffect(() => {
-    camera.position.set(0, 0.35, narrow ? 11 : 7.2);
-    camera.lookAt(0, -0.35, 0);
-  }, [camera, narrow]);
+    // On phones, pull the camera in until the fan (and the final, scaled-up
+    // cover) fills ~90% of the width. fov is vertical, so the horizontal
+    // half-angle shrinks with the aspect ratio of a portrait screen.
+    let dist = 7.2;
+    if (narrow) {
+      const fov = (camera as THREE.PerspectiveCamera).fov ?? 32;
+      const tanH =
+        Math.tan(THREE.MathUtils.degToRad(fov / 2)) *
+        (size.width / size.height);
+      const halfWidth = Math.max(2 * STEP + CARD * 0.3, CARD * 0.6);
+      dist = THREE.MathUtils.clamp(halfWidth / (0.9 * tanH), 6, 13);
+    }
+    // Phones: nudge the scene up so the cards and the captions under them
+    // sit together in the middle of a tall screen.
+    const lift = narrow ? -0.2 : 0;
+    camera.position.set(0, 0.35 + lift, dist);
+    camera.lookAt(0, -0.35 + lift, 0);
+  }, [camera, narrow, size.width, size.height, CARD, STEP]);
 
   useFrame((state, dt) => {
     p.current += (progress.current - p.current) * Math.min(1, dt * 6);
@@ -215,15 +250,20 @@ function Scene({
     const t = state.clock.elapsedTime;
     const stack = range(0.05, 0.55, v);
     const merge = range(0.5, 0.85, v);
-    const step = narrow ? 0.5 : 1.42;
 
     sources.current.forEach((h, i) => {
       if (!h) return;
       const c = i - (N - 1) / 2;
       const idle = Math.sin(t * 0.9 + i * 1.3) * 0.05 * (1 - stack);
       // fanned cover flow -> neat stack -> tucked behind the merged cover
-      const x = THREE.MathUtils.lerp(c * step, c * 0.04, stack);
-      const z = THREE.MathUtils.lerp(-Math.abs(c) * 0.7, -0.05 * Math.abs(c) - 0.02 * i, stack) - merge * 0.5;
+      const x = THREE.MathUtils.lerp(c * STEP, c * 0.04, stack);
+      const z =
+        THREE.MathUtils.lerp(
+          -Math.abs(c) * 0.7,
+          -0.05 * Math.abs(c) - 0.02 * i,
+          stack,
+        ) -
+        merge * 0.5;
       const ry = THREE.MathUtils.lerp(-c * 0.55, 0, stack);
       const rz = THREE.MathUtils.lerp(0, c * 0.05, stack);
       h.group.position.set(x, idle + c * 0.02 * stack, z);
@@ -237,7 +277,11 @@ function Scene({
     const m = merged.current;
     if (m) {
       const s = 0.75 + merge * 0.4;
-      m.group.position.set(0, Math.sin(t * 0.9) * 0.04 * merge, 0.15 + merge * 0.45);
+      m.group.position.set(
+        0,
+        Math.sin(t * 0.9) * 0.04 * merge,
+        0.15 + merge * 0.45,
+      );
       m.group.rotation.set(0, (1 - merge) * 0.9, 0);
       m.group.scale.setScalar(s);
       const mo = range(0.15, 0.6, merge);
@@ -246,8 +290,16 @@ function Scene({
     }
 
     if (root.current) {
-      root.current.rotation.y = THREE.MathUtils.lerp(root.current.rotation.y, pointer.x * 0.12, 0.05);
-      root.current.rotation.x = THREE.MathUtils.lerp(root.current.rotation.x, -pointer.y * 0.05, 0.05);
+      root.current.rotation.y = THREE.MathUtils.lerp(
+        root.current.rotation.y,
+        pointer.x * 0.12,
+        0.05,
+      );
+      root.current.rotation.x = THREE.MathUtils.lerp(
+        root.current.rotation.x,
+        -pointer.y * 0.05,
+        0.05,
+      );
     }
   });
 
@@ -302,10 +354,15 @@ export default function CoverMerge() {
       // Reduced motion: no pinning, just show the finished merge.
       const v = reduced
         ? 1
-        : clamp01(-el.getBoundingClientRect().top / Math.max(1, el.offsetHeight - window.innerHeight));
+        : clamp01(
+            -el.getBoundingClientRect().top /
+              Math.max(1, el.offsetHeight - window.innerHeight),
+          );
       progress.current = v;
-      if (capA.current) capA.current.style.opacity = String(1 - range(0.25, 0.45, v));
-      if (capB.current) capB.current.style.opacity = String(range(0.65, 0.85, v));
+      if (capA.current)
+        capA.current.style.opacity = String(1 - range(0.25, 0.45, v));
+      if (capB.current)
+        capB.current.style.opacity = String(range(0.65, 0.85, v));
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -327,13 +384,17 @@ export default function CoverMerge() {
         role="img"
         aria-label="Five playlist covers slide together into one playlist as you scroll"
       >
-        <Canvas dpr={[1, 2]} camera={{ fov: 32 }} gl={{ antialias: true, alpha: true }}>
+        <Canvas
+          dpr={[1, 2]}
+          camera={{ fov: 32 }}
+          gl={{ antialias: true, alpha: true }}
+        >
           <Suspense fallback={null}>
             <Scene progress={progress} />
           </Suspense>
         </Canvas>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-[6%] px-5 text-center">
+        <div className="pointer-events-none absolute inset-x-0 top-[66%] px-5 text-center sm:top-auto sm:bottom-[6%]">
           <div ref={capA} className="transition-opacity duration-150">
             <p className="text-mk-ink text-[clamp(1.5rem,3vw,2.25rem)] font-semibold tracking-[-0.02em]">
               Five playlists I love.

@@ -633,7 +633,7 @@ export function MoodDemo() {
             className="rounded-xl bg-white px-3 py-2.5 ring-1 ring-black/5"
           >
             <dt className="sr-only">{label}</dt>
-            <dd className="text-mk-ink text-[20px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
+            <dd className="text-mk-ink text-[18px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums sm:text-[20px]">
               {value}
             </dd>
             <dd className="text-mk-gray mt-1 text-[11px] leading-tight">

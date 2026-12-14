@@ -401,7 +401,7 @@ export const HomePage = () => {
 
           {/* Sized by how much is under the hood: the two biggest builds get
               the wide cards, in a checkerboard so the rows alternate. */}
-          <div className="mt-14 grid gap-5 md:grid-cols-3">
+          <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-3">
             {/* Cover art */}
             <Reveal className="md:col-span-2">
               <BuildCard
