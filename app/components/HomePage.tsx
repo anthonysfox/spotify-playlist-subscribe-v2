@@ -1,318 +1,575 @@
 import { SignInButton } from "@clerk/nextjs";
 import React from "react";
 import Image from "next/image";
-import { ChevronDown } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { Reveal } from "./Landing/Reveal";
+import { Hero3D } from "./Landing/Hero3D";
+import {
+  AssistantDemo,
+  CoverDemo,
+  McpDemo,
+  MoodDemo,
+  MoodPipeline,
+} from "./Landing/BuildDemos";
 
 /**
- * Signed-out landing (README "Screens" > Landing page, artboard 1d).
+ * Signed-out landing page (v4): v3 plus a scroll-driven three.js cover flow
+ * (Landing/CoverMerge) in the hero.
  *
- * The old page led with an aurora-blur hero, three generic feature cards and a
- * rotating feature reel — none of which explained the one thing a new visitor
- * needs before granting OAuth access: a *source* playlist you follow vs. a
- * *managed* playlist PlaylistFox owns and feeds. The concept diagram in the
- * hero does that job, statically.
+ * Same Apple-style look as v2, reframed: first-person hero, a "How it's built"
+ * section where each feature is something Anthony wanted to learn, and a
+ * "What's next" section that asks visitors to say they'd use it. Per
+ * AGENTS.md the page is Spotify-first and doesn't promote Apple Music.
+ * Earlier versions: Landing/HomePageV1.tsx, V2, V3.
+ * Marketing-only tokens (`mk-*`, `font-mk`) live in styles/globals.css.
  */
 
-const STEPS = [
-  {
-    title: "Pick your sources",
-    body: "Subscribe to any playlist you already follow — one of yours, or a public one.",
-  },
-  {
-    title: "Point at a managed playlist",
-    body: "A playlist PlaylistFox owns on your behalf — brand new, or one you already have.",
-  },
-  {
-    title: "It stays fresh on its own",
-    body: "New tracks land automatically, on whatever schedule you set — daily to monthly.",
-  },
-];
+const CONTACT =
+  "mailto:anthonysfox1@gmail.com?subject=I%27d%20use%20PlaylistFox";
+const GITHUB = "https://github.com/anthonysfox/spotify-playlist-subscribe-v2";
+const SITE = "https://anthonyfox.dev";
 
-const Dot = ({ className }: { className: string }) => (
-  <span className={`h-[7px] w-[7px] shrink-0 rounded-full ${className}`} />
-);
-
-// Stand-in "cover art" — a small set of gradients so the landing mocks read as
-// real playlists without shipping any image assets.
 const GRADIENTS = [
-  "linear-gradient(135deg,#CC5500,#E8A15B)",
+  "linear-gradient(135deg,#CC5500,#F2B36B)",
   "linear-gradient(135deg,#3B5BDB,#74C0FC)",
   "linear-gradient(135deg,#2F9E6E,#B2E6C5)",
   "linear-gradient(135deg,#7048B6,#D0A9EE)",
-  "linear-gradient(135deg,#1A1512,#5A5048)",
+  "linear-gradient(135deg,#1A1512,#6B5E54)",
   "linear-gradient(135deg,#C2255C,#FF9FB6)",
 ];
 
-const Cover = ({ i, size }: { i: number; size: string }) => (
+const Cover = ({ i, className }: { i: number; className: string }) => (
   <span
-    className={`${size} shrink-0 rounded-md`}
+    className={`block shrink-0 ${className}`}
     style={{ backgroundImage: GRADIENTS[i % GRADIENTS.length] }}
   />
 );
 
-/** A small, honest mock of what each step looks like in the app. */
-function StepMock({ i }: { i: number }) {
-  const shell =
-    "mt-4 h-[140px] w-full overflow-hidden rounded-xl border border-line bg-ground p-2.5";
+const PrimaryLink = ({
+  href,
+  children,
+}: {
+  href: string;
+  children: React.ReactNode;
+}) => (
+  <a
+    href={href}
+    className="bg-brand hover:bg-brand-deep inline-block rounded-full px-6 py-3 text-[17px] font-medium text-white transition-colors"
+  >
+    {children}
+  </a>
+);
 
-  if (i === 0) {
-    // Browse & subscribe
-    const rows = ["Fresh Finds", "Indie Sleaze Revival", "Bedroom Pop Weekly"];
-    return (
-      <div className={`${shell} flex flex-col gap-1.5`}>
-        {rows.map((name, r) => (
-          <div
-            key={name}
-            className="border-line bg-surface flex items-center gap-2 rounded-lg border px-2 py-1.5"
-          >
-            <Cover i={r + 1} size="h-6 w-6" />
-            <span className="text-ink-70 min-w-0 flex-1 truncate text-[11px] font-medium">
-              {name}
-            </span>
-            <span className="bg-brand text-surface ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] leading-none">
-              +
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  }
+const ChevronLink = ({
+  href,
+  children,
+  external,
+}: {
+  href: string;
+  children: React.ReactNode;
+  external?: boolean;
+}) => (
+  <a
+    href={href}
+    {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
+    className="text-brand group inline-flex items-center gap-0.5 text-[17px] font-medium"
+  >
+    <span className="group-hover:underline group-hover:underline-offset-4">
+      {children}
+    </span>
+    <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+  </a>
+);
 
-  if (i === 1) {
-    // The managed playlist
-    return (
-      <div className={`${shell} flex flex-col justify-center`}>
-        <div className="border-brand bg-brand-tint-soft rounded-lg border-[1.5px] p-2.5">
-          <div className="mb-1.5 flex items-center gap-2">
-            <Cover i={0} size="h-6 w-6" />
-            <span className="text-ink min-w-0 flex-1 truncate text-[11px] font-semibold">
-              Friday Rotation
-            </span>
-            <span className="bg-surface text-brand-deep ml-auto shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[9px]">
-              weekly
-            </span>
-          </div>
-          <div className="flex gap-1.5">
-            {["Fresh Finds", "Deep Focus"].map((s, c) => (
-              <span
-                key={s}
-                className="bg-surface text-ink-50 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px]"
+const Dot = ({ className }: { className: string }) => (
+  <span className={`h-2 w-2 shrink-0 rounded-full ${className}`} />
+);
+
+/* ------------------------------------------------------------------ */
+/* Hero product shot: four source playlists flowing into one            */
+/* ------------------------------------------------------------------ */
+
+const SOURCES = [
+  { name: "Fresh Finds", meta: "Updates Fridays", g: 1 },
+  { name: "Late Night Drive", meta: "84 songs", g: 3 },
+  { name: "Indie Sleaze Revival", meta: "120 songs", g: 5 },
+  { name: "Deep Focus", meta: "Updates daily", g: 2 },
+];
+
+const TRACKS: [string, string, boolean][] = [
+  ["Neon Weather", "The Kites", true],
+  ["Slow Burn Summer", "Lowlights", true],
+  ["Paper Satellites", "Mara June", true],
+  ["Glasshouse", "Echo Park Kids", false],
+  ["Ferris Wheel", "Tom Alder", false],
+];
+
+// Vertical centers of the four source cards (percent of the column height).
+const SOURCE_Y = [11, 37, 63, 89];
+
+function HeroShot() {
+  return (
+    <div className="relative mx-auto mt-16 w-full max-w-5xl sm:mt-20">
+      {/* soft brand glow behind the shot */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-1/2 -z-0 mx-auto h-[70%] max-w-3xl -translate-y-1/2 rounded-full opacity-60 blur-3xl"
+        style={{
+          background:
+            "radial-gradient(closest-side, rgba(204,85,0,0.22), rgba(204,85,0,0))",
+        }}
+      />
+
+      <div className="relative grid grid-cols-1 items-center gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:gap-0">
+        {/* Sources + connectors */}
+        <div className="grid min-w-0 grid-cols-1 items-stretch md:grid-cols-[minmax(0,1fr)_96px]">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
+            {SOURCES.map((s) => (
+              <div
+                key={s.name}
+                className="flex h-16 items-center gap-3 rounded-2xl bg-white px-3 shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/5"
               >
-                <Cover i={c + 1} size="h-3 w-3" />
-                {s}
-              </span>
+                <Cover i={s.g} className="h-10 w-10 rounded-lg" />
+                <div className="min-w-0 text-left">
+                  <div className="text-mk-ink truncate text-[14px] font-semibold">
+                    {s.name}
+                  </div>
+                  <div className="text-mk-gray truncate text-[12px]">
+                    {s.meta}
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
+
+          {/* curved connectors (desktop) */}
+          <div className="relative hidden md:block" aria-hidden="true">
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="absolute inset-0 h-full w-full overflow-visible"
+            >
+              {SOURCE_Y.map((y) => (
+                <path
+                  key={y}
+                  d={`M0 ${y} C 55 ${y}, 45 50, 100 50`}
+                  fill="none"
+                  stroke="var(--color-brand)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray="4 6"
+                  vectorEffect="non-scaling-stroke"
+                  className="animate-flowdash opacity-70"
+                />
+              ))}
+            </svg>
+          </div>
+
+          {/* straight connector (mobile) */}
+          <div
+            className="flex justify-center pt-4 md:hidden"
+            aria-hidden="true"
+          >
+            <svg width="2" height="36" className="overflow-visible">
+              <line
+                x1="1"
+                y1="0"
+                x2="1"
+                y2="36"
+                stroke="var(--color-brand)"
+                strokeWidth="2"
+                strokeDasharray="4 6"
+                className="animate-flowdash"
+              />
+            </svg>
+          </div>
+        </div>
+
+        {/* The one playlist PlaylistFox manages */}
+        <div className="bg-mk-ink min-w-0 rounded-[28px] p-5 text-left text-white shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)] sm:p-6">
+          <div className="flex items-center gap-4">
+            <Cover i={0} className="h-16 w-16 rounded-xl" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[20px] font-semibold tracking-tight">
+                Friday Rotation
+              </div>
+              <div className="truncate text-[13px] text-white/55">
+                Managed by PlaylistFox · 4 sources
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[12px] font-medium text-white/80">
+              Weekly
+            </span>
+          </div>
+
+          <div className="mt-4 flex items-center gap-2 rounded-xl bg-white/[0.06] px-3 py-2 text-[13px] text-white/75">
+            <Dot className="bg-ok animate-softpulse" />
+            Synced this morning · 3 new songs
+          </div>
+
+          <ol className="mt-3 divide-y divide-white/[0.07]">
+            {TRACKS.map(([title, artist, isNew], i) => (
+              <li key={title} className="flex items-center gap-3 py-2.5">
+                <span className="w-4 shrink-0 text-right text-[13px] text-white/35 tabular-nums">
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[14px] font-medium">
+                    {title}
+                  </div>
+                  <div className="truncate text-[12px] text-white/45">
+                    {artist}
+                  </div>
+                </div>
+                {isNew && (
+                  <span className="bg-brand shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-white uppercase">
+                    New
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       </div>
-    );
-  }
-
-  // It stays fresh — a run feed
-  const runs: [string, string, string][] = [
-    ["bg-ok", "Friday Rotation", "+7"],
-    ["bg-ok", "Morning Coffee", "+4"],
-    ["bg-ink-25", "Gym / Loud", "+0"],
-  ];
-  return (
-    <div className={`${shell} flex flex-col gap-1.5`}>
-      {runs.map(([dot, name, n], r) => (
-        <div
-          key={name}
-          className="border-line bg-surface flex items-center gap-2 rounded-lg border px-2 py-1.5"
-        >
-          <Dot className={dot} />
-          <span className="text-ink-70 min-w-0 flex-1 truncate text-[11px] font-medium">
-            {name}
-          </span>
-          <span className="text-ink-35 ml-auto shrink-0 font-mono text-[10px]">
-            {n}
-          </span>
-        </div>
-      ))}
     </div>
   );
 }
 
+/* ---- Content ---- */
+
+const STEPS = [
+  {
+    title: "Pick a vibe, or don't.",
+    body: "Group your chill playlists, your gym ones, or a bunch of random favorites.",
+  },
+  {
+    title: "Choose where they land.",
+    body: "A brand new playlist, or one you already have.",
+  },
+  {
+    title: "Press play.",
+    body: "New songs show up daily, weekly, or monthly. A song on two playlists only lands once.",
+  },
+];
+
+/** One "I wanted to learn" card: the spark, what came of it, a visual, tags. */
+const BuildCard = ({
+  spark,
+  title,
+  body,
+  tags,
+  className = "",
+  wide = false,
+  aside,
+  children,
+}: {
+  spark: string;
+  title: string;
+  body: string;
+  tags: string[];
+  className?: string;
+  wide?: boolean;
+  /** Extra content under the tags, for wide cards with room to spare. */
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) => (
+  <div
+    className={`flex h-full flex-col gap-8 rounded-[28px] bg-white p-7 sm:p-9 ${
+      // Top-aligned: centred, the text slid around whenever a demo changed
+      // height (a longer summary, an opened prompt).
+      wide ? "lg:flex-row lg:items-start lg:gap-10" : ""
+    } ${className}`}
+  >
+    <div className={`flex flex-col ${wide ? "lg:w-[42%]" : ""}`}>
+      <p className="text-mk-gray text-[17px]">{spark}</p>
+      <h3 className="mt-1 text-[26px] leading-tight font-semibold tracking-[-0.02em]">
+        {title}
+      </h3>
+      <p className="text-mk-gray mt-3 text-[16px] leading-relaxed">{body}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        {tags.map((t) => (
+          <span
+            key={t}
+            className="bg-mk-soft text-mk-ink rounded-full px-3 py-1 text-[12.5px] font-medium"
+          >
+            {t}
+          </span>
+        ))}
+      </div>
+      {aside}
+    </div>
+    <div className="mt-auto min-w-0 flex-1 lg:mt-0">{children}</div>
+  </div>
+);
+
+// The rest of the stack, each with the job it does here.
+const STACK: [string, string][] = [
+  ["Next.js + React", "App Router pages and API routes"],
+  ["TypeScript", "End to end, strict"],
+  ["PostgreSQL + Prisma", "Playlists, sync history, the song catalog"],
+  ["Clerk", "Sign-in and Spotify tokens"],
+  ["Vercel", "Hosting, with Fluid Compute for long syncs"],
+  ["GitHub Actions", "The hourly sync and the test suite"],
+  ["AWS", "Cover art on SQS, Lambda, S3 and CloudFront"],
+  ["Vitest", "Unit and database integration tests"],
+];
+
 export const HomePage = () => {
+  const year = new Date().getFullYear();
+
   return (
-    <div className="bg-ground text-ink-70">
+    <div className="font-mk text-mk-ink overflow-x-clip bg-white antialiased">
       {/* ---- Hero ---- */}
-      <section className="mx-auto max-w-6xl px-5 py-14 sm:px-10 sm:py-16">
-        <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-[46px]">
-          {/* Left */}
-          <div>
-            <div className="border-line bg-surface mb-6 inline-flex items-center gap-2.5 rounded-full border px-3.5 py-1.5 text-[12.5px]">
-              <span className="text-ink-35">Works with</span>
-              <span className="text-ink-70 inline-flex items-center gap-1.5">
-                <Dot className="bg-spotify" />
-                Spotify
-              </span>
-              <span className="text-line-strong">·</span>
-              <span className="text-ink-35 inline-flex items-center gap-1.5">
-                <Dot className="bg-apple opacity-50" />
-                Apple Music
-                <span className="bg-apple/10 text-apple rounded-full px-1.5 py-0.5 text-[10.5px] font-medium">
-                  back soon
-                </span>
-              </span>
-            </div>
-
-            <h1 className="font-display text-ink text-[clamp(2.5rem,6vw,3.75rem)] leading-[1.02] font-semibold tracking-[-0.035em]">
-              Playlists that
-              <br />
-              keep up with
-              <br />
-              <span className="text-brand">themselves.</span>
-            </h1>
-
-            <p className="text-ink-50 mt-5 max-w-[44ch] text-[17px] leading-relaxed">
-              Subscribe to the playlists you already follow. PlaylistFox funnels
-              their new tracks into a playlist it manages for you — on Spotify
-              (Apple Music support is built and coming back soon), on whatever
-              schedule you pick.
-            </p>
-
-            <div className="mt-7 flex flex-wrap items-center gap-4">
-              <SignInButton>
-                <button className="bg-brand text-surface hover:bg-brand-deep rounded-full px-[30px] py-4 text-[16px] font-medium transition-colors hover:cursor-pointer">
-                  Get started free
-                </button>
-              </SignInButton>
-              <a
-                href="#how-it-works"
-                className="text-ink-50 hover:text-ink-70 inline-flex items-center gap-1 text-[14px] font-medium transition-colors"
-              >
-                See how it works
-                <ChevronDown className="h-4 w-4" />
-              </a>
-            </div>
-
-            <p className="text-ink-35 mt-6 max-w-sm text-[13px] leading-relaxed">
-              New here and using Spotify? Spotify&apos;s developer mode needs an
-              allowlist —{" "}
-              <a
-                href="mailto:anthonysfox1@gmail.com?subject=PlaylistFox%20access%20request"
-                className="text-brand font-medium underline-offset-2 hover:underline"
-              >
-                email anthonysfox1@gmail.com
-              </a>{" "}
-              first to request access.
-            </p>
+      <section className="px-5 pt-16 pb-12 text-center sm:px-8 sm:pt-24 sm:pb-16">
+        <Reveal>
+          <span className="text-mk-gray inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-[13px] ring-1 ring-black/8">
+            <Dot className="bg-ok" />A personal project by Anthony Fox
+          </span>
+          <h1 className="mx-auto mt-6 max-w-4xl text-[clamp(2.6rem,7vw,5rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance">
+            Every playlist I love.{" "}
+            <span className="text-gradient-brand">In one place.</span>
+          </h1>
+          <p className="text-mk-gray mx-auto mt-6 max-w-2xl text-[19px] leading-[1.45] sm:text-[21px]">
+            I follow more playlists than I can keep up with, so I built a fox
+            that groups them for me. My chill playlists feed one spot, my gym
+            ones feed another, and some random ones just get thrown together for
+            fun. For now I&apos;m its only user. If enough people want in, that
+            could change.
+          </p>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
+            <PrimaryLink href="#next">I&apos;d use this</PrimaryLink>
+            <ChevronLink href="#built">See how it&apos;s built</ChevronLink>
           </div>
+        </Reveal>
 
-          {/* Right — concept card */}
-          <div className="relative mx-auto w-full max-w-[470px]">
-            <span className="bg-surface absolute -top-3 -right-3 z-10 flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-full shadow-[0_6px_18px_rgba(26,21,18,0.18)]">
-              <Image
-                src="/logo.png"
-                alt="PlaylistFox"
-                width={58}
-                height={58}
-                className="h-[58px] w-[58px] object-cover"
-                priority
-              />
-            </span>
-
-            <div className="border-line bg-surface rounded-[18px] border p-6">
-              <div className="text-ink-35 font-mono text-[10px] font-medium tracking-[0.08em] uppercase">
-                Two kinds of playlist
-              </div>
-
-              <div className="mt-3 flex flex-col">
-                <div className="border-line rounded-xl border px-4 py-3">
-                  <div className="text-ink-35 font-mono text-[10px] tracking-wide uppercase">
-                    A source you follow
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2.5">
-                    <Cover i={1} size="h-8 w-8" />
-                    <span className="text-ink text-[13.5px] font-medium">
-                      Pregame Energy
-                    </span>
-                  </div>
-                </div>
-
-                <div className="relative flex h-14 items-center justify-center">
-                  <svg
-                    width="2"
-                    height="56"
-                    className="overflow-visible"
-                    aria-hidden="true"
-                  >
-                    <line
-                      x1="1"
-                      y1="0"
-                      x2="1"
-                      y2="56"
-                      stroke="var(--color-brand)"
-                      strokeWidth="2"
-                      strokeDasharray="4 6"
-                      className="animate-flowdash"
-                    />
-                  </svg>
-                  <span className="bg-surface text-brand-deep absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full px-2 font-mono text-[10px] whitespace-nowrap">
-                    new tracks, weekly
-                  </span>
-                </div>
-
-                <div className="border-brand bg-brand-tint-soft rounded-xl border-[1.5px] px-4 py-3">
-                  <div className="text-brand-deep font-mono text-[10px] tracking-wide uppercase">
-                    A playlist we manage
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2.5">
-                    <Cover i={0} size="h-8 w-8" />
-                    <span className="text-ink text-[13.5px] font-medium">
-                      Friday Rotation
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-ground-alt text-ink-70 mt-4 rounded-xl px-4 py-2.5 text-[12.5px]">
-                Subscribing is just drawing that arrow.
-              </div>
-            </div>
-          </div>
+        <div className="mt-6 sm:mt-10">
+          <Hero3D fallback={<HeroShot />} />
         </div>
       </section>
 
-      {/* ---- Three-step explainer ---- */}
+      {/* ---- How it works (dark band) ---- */}
       <section
         id="how-it-works"
-        className="border-line bg-surface scroll-mt-20 border-y"
+        className="scroll-mt-12 bg-black px-5 py-24 text-white sm:px-8 sm:py-32"
       >
-        <div className="mx-auto max-w-6xl px-5 py-16 sm:px-10">
-          <div className="grid gap-10 sm:grid-cols-3">
+        <div className="mx-auto max-w-5xl">
+          <Reveal>
+            <h2 className="text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.08] font-semibold tracking-[-0.03em]">
+              Set it up once.{" "}
+              <span className="text-white/40">That&apos;s the whole job.</span>
+            </h2>
+          </Reveal>
+
+          <div className="mt-16 grid gap-10 sm:grid-cols-3 sm:gap-8">
             {STEPS.map((step, i) => (
-              <div key={step.title}>
-                <div className="text-brand font-mono text-[12px] font-medium">
-                  0{i + 1}
+              <Reveal key={step.title} delay={i * 100}>
+                <div className="border-t border-white/15 pt-6">
+                  <span className="text-brand text-[15px] font-semibold tabular-nums">
+                    0{i + 1}
+                  </span>
+                  <h3 className="mt-3 text-[24px] leading-tight font-semibold tracking-[-0.02em]">
+                    {step.title}
+                  </h3>
+                  <p className="mt-2 text-[17px] leading-snug text-white/55">
+                    {step.body}
+                  </p>
                 </div>
-                <h3 className="font-display text-ink mt-2 text-[19px] font-semibold tracking-[-0.015em]">
-                  {step.title}
-                </h3>
-                <p className="text-ink-50 mt-1.5 text-[13.5px] leading-relaxed">
-                  {step.body}
-                </p>
-                <StepMock i={i} />
-              </div>
+              </Reveal>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ---- Footer ---- */}
-      <footer className="border-line bg-ground border-t">
-        <div className="text-ink-35 mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 py-8 text-[12.5px] sm:flex-row sm:px-10">
-          <span>PlaylistFox — playlists that keep up with themselves.</span>
-          <a
-            href="mailto:anthonysfox1@gmail.com"
-            className="hover:text-ink-50 transition-colors"
-          >
-            Contact
-          </a>
+      {/* ---- How it's built: every feature is something I wanted to learn ---- */}
+      <section
+        id="built"
+        className="bg-mk-soft scroll-mt-12 px-5 py-24 sm:px-8 sm:py-32"
+      >
+        <div className="mx-auto max-w-6xl">
+          <Reveal className="max-w-3xl">
+            <p className="text-brand text-[17px] font-semibold">
+              How it&apos;s built
+            </p>
+            <h2 className="mt-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.08] font-semibold tracking-[-0.03em]">
+              Every feature started as something I wanted to learn.
+            </h2>
+            <p className="text-mk-gray mt-5 text-[19px] leading-relaxed">
+              PlaylistFox is my playground. When a piece of tech catches my eye,
+              I learn it by building it in here.
+            </p>
+          </Reveal>
+
+          {/* Sized by how much is under the hood: the two biggest builds get
+              the wide cards, in a checkerboard so the rows alternate. */}
+          <div className="mt-14 grid gap-5 md:grid-cols-3">
+            {/* Cover art */}
+            <Reveal className="md:col-span-2">
+              <BuildCard
+                wide
+                spark="I got my AWS Solutions Architect certification,"
+                title="so the covers get painted in the cloud."
+                body="An AI art director reads a playlist's name and songs, and an image model paints a cover to match, with a fox somewhere in the scene. Each job goes through an SQS queue to a Lambda, and finished covers are kept in S3 and served through CloudFront, all defined in Terraform. These are real covers from my playlists. Pick one to read the prompt behind it."
+                tags={["AWS", "Lambda", "SQS", "S3", "CloudFront", "Terraform"]}
+              >
+                <CoverDemo />
+              </BuildCard>
+            </Reveal>
+
+            {/* MCP */}
+            <Reveal delay={100}>
+              <BuildCard
+                spark="I kept hearing about MCP,"
+                title="so I built a server for it."
+                body="With a personal access token, any AI chat that speaks MCP can search for playlists, subscribe to them, check on my library, find songs by mood and kick off a sync."
+                tags={["MCP", "TypeScript"]}
+              >
+                <McpDemo />
+              </BuildCard>
+            </Reveal>
+
+            {/* AI assistant */}
+            <Reveal>
+              <BuildCard
+                spark="I got curious about AI assistants,"
+                title="so I built one that knows my playlists."
+                body="Tell it what you're in the mood for and it finds playlists that fit. It never changes your library on its own: every change shows up as a card you confirm first."
+                tags={["Vercel AI SDK", "Gemini", "Tool calling"]}
+              >
+                <AssistantDemo />
+              </BuildCard>
+            </Reveal>
+
+            {/* Mood search */}
+            <Reveal className="md:col-span-2" delay={100}>
+              <BuildCard
+                wide
+                spark="I wanted to know how vector search really works,"
+                title="so you can search songs by mood."
+                body="Every song gets a vibe profile written from its MusicBrainz and Last.fm tags, turned into an embedding and stored in Postgres with pgvector. Searches blend meaning with plain keywords, so something like a rainy late-night drive finds the right songs even when no tag says those words."
+                tags={["pgvector", "PostgreSQL", "Embeddings", "Hybrid search"]}
+                aside={<MoodPipeline />}
+              >
+                <MoodDemo />
+              </BuildCard>
+            </Reveal>
+          </div>
+
+          {/* The rest of the stack: a card like the ones above, so it reads as
+              part of this section rather than as a footer. */}
+          <Reveal>
+            <div className="mt-5 rounded-[28px] bg-white p-7 sm:p-9">
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+                <div>
+                  <p className="text-mk-gray text-[17px]">
+                    And holding it all together,
+                  </p>
+                  <h3 className="mt-1 text-[26px] leading-tight font-semibold tracking-[-0.02em]">
+                    the rest of the stack.
+                  </h3>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <a
+                    href={GITHUB}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bg-mk-ink inline-flex items-center gap-1 rounded-full px-5 py-2.5 text-[15px] font-medium text-white transition-opacity hover:opacity-85"
+                  >
+                    See the code <ChevronRight className="h-4 w-4" />
+                  </a>
+                  <a
+                    href={SITE}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-mk-ink inline-flex items-center gap-1 rounded-full px-5 py-2.5 text-[15px] font-medium ring-1 ring-black/15 transition-colors hover:ring-black/30"
+                  >
+                    More about me <ChevronRight className="h-4 w-4" />
+                  </a>
+                </div>
+              </div>
+              <dl className="mt-7 grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+                {STACK.map(([name, job]) => (
+                  <div key={name} className="border-t border-black/10 pt-3">
+                    <dt className="text-mk-ink text-[15px] font-semibold">
+                      {name}
+                    </dt>
+                    <dd className="text-mk-gray mt-0.5 text-[13.5px] leading-snug">
+                      {job}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </Reveal>
         </div>
-      </footer>
+      </section>
+
+      {/* ---- What's next + footer ---- */}
+      <section
+        id="next"
+        className="scroll-mt-12 px-5 pt-24 text-center sm:px-8 sm:pt-32"
+      >
+        <Reveal>
+          <span className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-[18px] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.1)]">
+            <Image
+              src="/logo.png"
+              alt=""
+              width={72}
+              height={72}
+              className="h-[72px] w-[72px] object-cover"
+            />
+          </span>
+          <h2 className="mx-auto mt-7 max-w-3xl text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance">
+            Where it goes next is up to you.
+          </h2>
+          <p className="text-mk-gray mx-auto mt-5 max-w-xl text-[19px] leading-relaxed">
+            Spotify keeps apps like this on a short guest list, so PlaylistFox
+            is invite only for now. If enough people want it, I&apos;ll work on
+            opening it up for everyone.
+          </p>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
+            <PrimaryLink href={CONTACT}>I&apos;d use this</PrimaryLink>
+            <SignInButton>
+              <button className="text-brand group inline-flex items-center gap-0.5 text-[17px] font-medium hover:cursor-pointer">
+                <span className="group-hover:underline group-hover:underline-offset-4">
+                  Already on the list? Sign in
+                </span>
+                <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </SignInButton>
+          </div>
+          <p className="text-mk-gray mt-5 text-[14px]">
+            That button opens a quick email to me. I read every one.
+          </p>
+        </Reveal>
+
+        <footer className="text-mk-gray mx-auto mt-24 flex max-w-5xl flex-col gap-3 border-t border-black/10 py-6 text-left text-[12px] sm:flex-row sm:items-center sm:justify-between">
+          <span>© {year} Anthony Fox</span>
+          <div className="flex gap-6">
+            <a
+              href="mailto:anthonysfox1@gmail.com"
+              className="hover:text-mk-ink transition-colors"
+            >
+              Contact
+            </a>
+            <a
+              href={SITE}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-mk-ink transition-colors"
+            >
+              anthonyfox.dev
+            </a>
+            <a
+              href={GITHUB}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-mk-ink transition-colors"
+            >
+              GitHub
+            </a>
+          </div>
+        </footer>
+      </section>
     </div>
   );
 };
