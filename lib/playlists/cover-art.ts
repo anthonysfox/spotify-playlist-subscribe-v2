@@ -41,7 +41,7 @@ const BRAND_DIRECTIVE =
   `It does not have to be the subject, but it should be easy to spot: ` +
   `off-centre or in the foreground, sharing the frame with the scene. Use ${BRAND_ACCENT} only as a small ` +
   `accent; the rest of the palette follows the music. Absolutely no text, ` +
-  `letters, words, numbers, watermarks or logos anywhere in the image.`;
+  `letters, words, numbers, signatures, watermarks or logos anywhere in the image.`;
 
 export interface CoverArtResult {
   /** Raw base64 of a JPEG (no `data:` prefix) — ready for Spotify's upload API. */
@@ -86,30 +86,35 @@ async function buildArtDirection(
       // model drew abstract fire and lightning in a generic digital-painting
       // style for every genre.
       `Before writing, decide these for yourself:\n` +
-      `1. Genre and era: what this music sounds like and when it's from. If it ` +
-      `mixes styles, find what they share.\n` +
+      // The name and the songs answer different questions. Judged by the name
+      // alone, a "Working Out" playlist of house music got a smartwatch in a
+      // gym; by the songs alone it would lose what the playlist is for.
+      `1. Purpose: what the playlist name (and the owner's description, if ` +
+      `any) says it's for: an activity, a time of day, a place or a feeling.\n` +
+      `2. Sound: the genre and era of the tracks, judged from the songs. If ` +
+      `they mix styles, find what they share.\n` +
       // Illustrated only: in testing, photographic covers put a realistic fox
-      // next to a parked car and read as stock photos.
-      `2. Medium: an illustrated style that suits the genre and era, such as ` +
+      // next to a parked car and read as stock photos, and 3D renders came out
+      // looking like product adverts.
+      `3. Medium: an illustrated style that suits the genre and era, such as ` +
       `1970s airbrush, a screen-printed gig poster, a cut-paper collage, a ` +
       `risograph print, a pulp paperback painting, retro anime cel art, ` +
-      `woodcut, gouache or a glossy 3D render. Not a photograph, and don't ` +
-      `default to a generic digital painting.\n` +
-      // The examples only show how specific to be. Without the "don't reuse"
-      // line the model lifted them verbatim (amps, a tour van, a desert road).
-      `3. Scene: one specific, physical place, moment or object from this ` +
-      `music's world, drawn from these songs, their stories and where people ` +
-      `listen to them. For the level of detail meant: a rain-streaked bus ` +
-      `window at night, a backyard pool after a party, a fogged-up car at a ` +
-      `drive-in. Those are only illustrations, so don't reuse them; invent ` +
-      `something that belongs to this playlist. Not abstract energy, fire, ` +
-      `lightning or swirls.\n` +
+      `woodcut or gouache. Not a photograph or 3D render, and don't default ` +
+      `to a generic digital painting.\n` +
+      // No example scenes: the model copied them into its answer even when
+      // told not to. Gear and gadgets made covers look like adverts and
+      // brought screens full of interface text with them.
+      `4. Scene: one specific place or moment where the purpose and the sound ` +
+      `meet, so the cover shows both what the playlist is for and what it ` +
+      `sounds like. Show ` +
+      `people, places and moments, not equipment, gadgets, devices or ` +
+      `screens. Not abstract energy, fire, lightning or swirls.\n` +
       // Covers are mostly seen as small thumbnails, where dim, empty scenes
       // turned to mud in testing.
-      `4. Palette and lighting that come from the music and its era, bold ` +
+      `5. Palette and lighting that come from the music and its era, bold ` +
       `enough to read as a small thumbnail: strong contrast, saturated colour ` +
       `and one clear focal point. Avoid dim, murky or mostly empty frames.\n` +
-      `5. The fox: this is cover art for PlaylistFox, so exactly one fox ` +
+      `6. The fox: this is cover art for PlaylistFox, so exactly one fox ` +
       `appears, but it serves the scene rather than being its subject. Put it ` +
       `where it fits naturally, off-centre or in the foreground, sharing the ` +
       `frame with the scene. It should be easy to spot once you look, not ` +
