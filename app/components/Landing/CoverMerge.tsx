@@ -205,10 +205,12 @@ function Card({
 function Scene({ progress }: { progress: React.MutableRefObject<number> }) {
   const { size, camera, pointer } = useThree();
   const narrow = size.width < 640;
-  // Phones get bigger cards fanned tighter: at desktop spacing the fan had to
-  // shrink to fit the width and the covers looked lost in a tall screen.
-  const CARD = narrow ? 1.6 : 1.7;
-  const STEP = narrow ? 0.5 : 1.42;
+  // Phones can't fit five covers side by side at a readable size, so they get
+  // a different scene: one big cover at a time, scrubbed through by scroll
+  // like a cover flow, before all five fly together. CARD is fixed and the
+  // camera distance is fitted so the centred cover fills ~78% of the width.
+  const CARD = narrow ? 2 : 1.7;
+  const STEP = 1.42;
 
   const fox = useTexture(MERGED_COVER);
   fox.colorSpace = THREE.SRGBColorSpace;
@@ -230,31 +232,71 @@ function Scene({ progress }: { progress: React.MutableRefObject<number> }) {
     // half-angle shrinks with the aspect ratio of a portrait screen.
     let dist = 7.2;
     if (narrow) {
+      // fov is vertical, so the horizontal half-angle shrinks with the
+      // aspect ratio of a portrait screen.
       const fov = (camera as THREE.PerspectiveCamera).fov ?? 32;
       const tanH =
         Math.tan(THREE.MathUtils.degToRad(fov / 2)) *
         (size.width / size.height);
-      const halfWidth = Math.max(2 * STEP + CARD * 0.3, CARD * 0.6);
-      dist = THREE.MathUtils.clamp(halfWidth / (0.9 * tanH), 6, 13);
+      dist = THREE.MathUtils.clamp(CARD / 2 / (0.78 * tanH), 5, 14);
     }
     // Phones: nudge the scene up so the cards and the captions under them
     // sit together in the middle of a tall screen.
-    const lift = narrow ? -0.2 : 0;
+    const lift = narrow ? -0.3 : 0;
     camera.position.set(0, 0.35 + lift, dist);
     camera.lookAt(0, -0.35 + lift, 0);
-  }, [camera, narrow, size.width, size.height, CARD, STEP]);
+  }, [camera, narrow, size.width, size.height, CARD]);
 
   useFrame((state, dt) => {
     p.current += (progress.current - p.current) * Math.min(1, dt * 6);
     const v = p.current;
     const t = state.clock.elapsedTime;
+    // Desktop: fan -> stack -> merge. Phones: scrub through the five
+    // covers (flow), gather them into a deck, then land the merged cover.
     const stack = range(0.05, 0.55, v);
     const merge = range(0.5, 0.85, v);
+    const focus = range(0.04, 0.5, v) * (N - 1);
+    // Phones only: gather into a deck behind the last cover, then the merged
+    // cover turns in on top of it while the deck sinks back and fades.
+    const gather = range(0.52, 0.66, v);
+    const land = range(0.66, 0.88, v);
 
     sources.current.forEach((h, i) => {
       if (!h) return;
       const c = i - (N - 1) / 2;
       const idle = Math.sin(t * 0.9 + i * 1.3) * 0.05 * (1 - stack);
+      if (narrow) {
+        // Cover flow centred on `focus`: the focused cover faces you, its
+        // neighbours turn away at the edges, the rest wait behind them.
+        const d = i - focus;
+        const near = THREE.MathUtils.clamp(d, -1, 1);
+        const flowX = near * CARD * 0.62 + (d - near) * CARD * 0.12;
+        const flowZ = -Math.abs(near) * 1.1 - Math.abs(d - near) * 0.3;
+        // Deck: the others slide in behind the last cover, each peeking out
+        // a little to the left and fanned slightly, like a hand of cards.
+        const back = N - 1 - i;
+        const deckX = -back * 0.07;
+        const deckZ = -back * 0.04;
+        const deckRz = back * 0.045;
+        h.group.position.set(
+          THREE.MathUtils.lerp(flowX, deckX, gather),
+          idle * 0.6,
+          THREE.MathUtils.lerp(flowZ, deckZ, gather) - land * 0.6,
+        );
+        h.group.rotation.set(
+          0,
+          THREE.MathUtils.lerp(-near * 0.85, 0, gather),
+          THREE.MathUtils.lerp(0, deckRz, gather) * (1 + land * 0.6),
+        );
+        h.group.scale.setScalar(1 - land * 0.1);
+        const o = 1 - range(0.25, 0.75, land);
+        // Hidden once faded: a transparent card still writes depth.
+        h.group.visible = o > 0.01;
+        h.card.opacity = o;
+        h.mirror.opacity = 0.22 * o;
+        return;
+      }
+      h.group.visible = true;
       // fanned cover flow -> neat stack -> tucked behind the merged cover
       const x = THREE.MathUtils.lerp(c * STEP, c * 0.04, stack);
       const z =
@@ -275,7 +317,22 @@ function Scene({ progress }: { progress: React.MutableRefObject<number> }) {
     });
 
     const m = merged.current;
-    if (m) {
+    if (m && narrow) {
+      // Turns in from a quarter-angle and rises just in front of the deck,
+      // so there's never a moment where covers cut through each other.
+      const o = range(0.08, 0.38, land);
+      m.group.visible = o > 0.01;
+      m.group.position.set(
+        (1 - land) * 0.15,
+        Math.sin(t * 0.9) * 0.04 * land,
+        0.08 + land * 0.25,
+      );
+      m.group.rotation.set(0, (1 - land) * 0.8, 0);
+      m.group.scale.setScalar(0.9 + land * 0.1);
+      m.card.opacity = o;
+      m.mirror.opacity = 0.22 * o;
+    } else if (m) {
+      m.group.visible = true;
       const s = 0.75 + merge * 0.4;
       m.group.position.set(
         0,
@@ -336,6 +393,7 @@ export default function CoverMerge() {
   const wrap = useRef<HTMLDivElement>(null);
   const capA = useRef<HTMLDivElement>(null);
   const capB = useRef<HTMLDivElement>(null);
+  const dots = useRef<HTMLDivElement>(null);
   const progress = useRef(0);
   const [reduced, setReduced] = useState(false);
 
@@ -359,10 +417,25 @@ export default function CoverMerge() {
               Math.max(1, el.offsetHeight - window.innerHeight),
           );
       progress.current = v;
+      // Phones spend the first half scrubbing through the covers, so the
+      // captions change later there.
+      const phone = window.innerWidth < 640;
+      const [a0, a1, b0, b1] = phone
+        ? [0.52, 0.64, 0.78, 0.92]
+        : [0.25, 0.45, 0.65, 0.85];
       if (capA.current)
-        capA.current.style.opacity = String(1 - range(0.25, 0.45, v));
-      if (capB.current)
-        capB.current.style.opacity = String(range(0.65, 0.85, v));
+        capA.current.style.opacity = String(1 - range(a0, a1, v));
+      if (capB.current) capB.current.style.opacity = String(range(b0, b1, v));
+      // Phone only: which of the five covers is in focus (same curve as the
+      // scene's `focus`, rounded to the nearest cover).
+      if (dots.current) {
+        const at = Math.round(range(0.04, 0.5, v) * (N - 1));
+        Array.from(dots.current.children).forEach((d, i) => {
+          const el = d as HTMLElement;
+          el.style.width = i === at ? "18px" : "6px";
+          el.style.opacity = i === at ? "1" : "0.25";
+        });
+      }
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -374,7 +447,10 @@ export default function CoverMerge() {
   }, [reduced]);
 
   return (
-    <div ref={wrap} className={reduced ? "relative" : "relative h-[220vh]"}>
+    <div
+      ref={wrap}
+      className={reduced ? "relative" : "relative h-[320vh] sm:h-[220vh]"}
+    >
       <div
         className={
           reduced
@@ -394,12 +470,24 @@ export default function CoverMerge() {
           </Suspense>
         </Canvas>
 
-        <div className="pointer-events-none absolute inset-x-0 top-[66%] px-5 text-center sm:top-auto sm:bottom-[6%]">
+        <div className="pointer-events-none absolute inset-x-0 top-[71%] px-5 text-center sm:top-auto sm:bottom-[6%]">
           <div ref={capA} className="transition-opacity duration-150">
             <p className="text-mk-ink text-[clamp(1.5rem,3vw,2.25rem)] font-semibold tracking-[-0.02em]">
               Five playlists I love.
             </p>
             <p className="text-mk-gray mt-1 text-[15px]">Keep scrolling.</p>
+            <div
+              ref={dots}
+              aria-hidden
+              className="mt-3 flex justify-center gap-1.5 sm:hidden"
+            >
+              {SOURCES.map((s) => (
+                <span
+                  key={s.name}
+                  className="bg-mk-ink h-1.5 w-1.5 rounded-full opacity-25 transition-all duration-300"
+                />
+              ))}
+            </div>
           </div>
           <div
             ref={capB}
@@ -409,7 +497,7 @@ export default function CoverMerge() {
               One playlist that keeps up with all of them.
             </p>
             <p className="text-mk-gray mt-1 text-[15px]">
-              Night Shift, with a cover the fox painted from their songs.
+              Night Shift, with its cover generated from the songs inside.
             </p>
           </div>
         </div>

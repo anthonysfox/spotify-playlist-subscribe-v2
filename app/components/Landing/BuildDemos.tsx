@@ -787,7 +787,7 @@ export function CoverDemo() {
 
       <div className="bg-mk-soft mt-4 rounded-2xl px-4 py-3">
         <p className="text-mk-gray text-[11px] font-medium tracking-wide uppercase">
-          What the fox painted
+          In the image
         </p>
         {/* Room for the longest summary, so switching covers doesn't move
             everything below it. */}
